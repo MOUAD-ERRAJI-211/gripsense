@@ -19,7 +19,7 @@
 ### 0:15–0:50 · 1. Reflex acts now, brain refines in parallel
 **On screen:** Connect arm → green. Camera → **water bottle** → **Grab**.
 - Immediately: `⚡ Reflex (local) · ~xxx ms` *bottle → PINCH or POWER*; the hand moves **right away**. Under it: "Seen: tall plastic bottle, full, ~1 kg".
-- A moment later the purple card: `☁️ Brain (cloud) · ~xxx ms` *"Brain: use ✊ POWER: heavy when full, support the base"* with **Apply**. Tap **Apply** and the hand switches. (If the brain agrees instead, the card says *"Brain agrees: POWER. Heavy when full…"*. That's fine too.)
+- A moment later the purple card: `☁️ Brain (cloud) · ~xxx ms` *"Brain: use ✊ POWER: heavy when full, support the base"* with **Apply**. Tap **Apply** and the hand switches. (If the brain agrees instead, the card says *"Brain: POWER is fine. Heavy when full…"* or *"Brain agrees: POWER."*. That's fine too.)
 > "The reflex decides in milliseconds, and the image never leaves this laptop. Only a text description goes to the brain, which takes a deeper look while the hand is already moving. The brain can suggest, but it never moves the arm by itself. I tap Apply."
 
 ### 0:50–1:20 · 2. Multi-step task

@@ -5,7 +5,7 @@ import { createHand } from './ui/hand';
 import { createLog, makeBadge } from './ui/log';
 import { loadSettings, saveSettings } from './ui/settings';
 import {
-  firebaseConfigured, setReflexMode, Mode, hasPromptApi, onDeviceAvailability, downloadOnDeviceModel,
+  firebaseConfigured, aiDisabledReason, setReflexMode, Mode, hasPromptApi, onDeviceAvailability, downloadOnDeviceModel,
   AIResult, runReflex, runBrain, BrainOfflineError, InferenceMode,
 } from './firebase';
 import { startCamera, stopCamera, captureFrame, visionParts } from './ai/vision';
@@ -112,7 +112,7 @@ function line(ai: AIResult | null, text: string, cls = 'attempt') {
   return p;
 }
 function aiUnavailableMsg() {
-  return firebaseConfigured ? null : 'AI disabled: add your Firebase config to .env (see README). Manual grips and STOP still work.';
+  return aiDisabledReason;
 }
 function errText(e: unknown) {
   const m = (e as Error)?.message || String(e);
@@ -614,5 +614,5 @@ async function refreshNano() {
 renderRules();
 void refreshCamPrivacy();
 setTimeout(() => void maybeAutoLearn(), 3000);
-if (!firebaseConfigured) log('Firebase not configured: AI features disabled until .env is filled in.', 'warn');
+if (aiDisabledReason) log(aiDisabledReason, 'warn');
 log(`Ready. ${arm.isMock ? 'Mock arm mode.' : 'Real arm mode.'} Press "Connect arm".`);

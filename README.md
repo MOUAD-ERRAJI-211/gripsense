@@ -2,7 +2,11 @@
 
 > **The arm's reflexes run locally for speed and privacy; its brain lives in the cloud to plan, double-check and learn, and it teaches the reflexes to get better every day.**
 
-AI grip control for a 3D-printed prosthetic hand. Built with **Firebase AI Logic** for **#BuildHybridAI 2026**. Free, open source (MIT). Runs in **Chrome on a laptop or an Android phone**, both controlling the same arm over Bluetooth.
+AI grip control for a 3D-printed prosthetic hand. Built with **Firebase AI Logic** for **#BuildHybridAI 2026**. Free, open source (MIT).
+
+**Platform: Web (Chrome)**, using the Firebase AI Logic **Web SDK** (`firebase/ai`) with hybrid inference. On-device inference uses **Gemini Nano in desktop Chrome** (Chrome's built-in Prompt API). The same web app also opens in **Chrome on Android**, where web pages have no Gemini Nano, so the reflexes run in the cloud there. GripSense is **not** a native Android or iOS app.
+
+**Live demo:** `https://<project-id>.web.app` *(EDIT after deploying)* · **Try it without hardware:** see [For judges](#for-judges-try-it-without-the-arm).
 
 ---
 
@@ -40,6 +44,16 @@ Neither one is a backup for the other. They have different jobs:
 Every AI message is labelled with its role, where it ran, and its latency: **⚡ Reflex (local) · 140 ms** or **☁️ Brain (cloud) · 900 ms**.
 
 **Accessibility note:** on devices without Gemini Nano for websites (e.g. **Android Chrome**, weaker laptops), the Firebase AI Logic SDK runs the *reflexes* in the cloud too, labelled **☁️ Reflex (cloud)**, and the camera shows a clear notice that the image is processed in the cloud on that device. Same code, same arm: the app works on any device.
+
+## For judges: try it without the arm
+
+1. Open the hosted URL in **desktop Chrome**. **Mock arm** mode is on by default: an animated on-screen hand plays the arm's role, and the protocol replies (`OK`) are simulated. All AI calls are real Firebase AI Logic calls; only the hardware is simulated.
+2. Click **Connect arm** (it connects to the mock instantly). Try the manual grips and the red **STOP** (or the Esc/Space keys).
+3. **Camera:** *Start camera* → point at a pen, bottle or key → **Grab**. You'll see a ⚡/☁️ reflex badge, the hand moving, then a ☁️ Brain card.
+4. **Text box:** type `make a fist` (reflex command), then `pour me a glass of water` (reflex → brain task plan, then tap **Next**).
+5. ⚙️ **Settings:** switch the reflex inference mode (`PREFER_ON_DEVICE` / `ONLY_ON_DEVICE` / `PREFER_IN_CLOUD` / `ONLY_IN_CLOUD`), then tap **Learn from my usage** after a few grabs and manual corrections.
+
+**To see ⚡ on-device inference**, set up Chrome for Gemini Nano (see [Setup § 5](#5-enable-on-device-gemini-nano-in-chrome-laptop)). Without it, every reflex runs in the cloud and is honestly labelled **☁️ Reflex (cloud)**. Nothing breaks.
 
 ## Safety design
 
@@ -83,17 +97,19 @@ flowchart LR
 
 ### Where Firebase AI Logic is imported and called
 
-| What | Where |
+| What | Where (direct links) |
 |---|---|
-| `import { getAI, getGenerativeModel, InferenceMode, Schema, … } from 'firebase/ai'` | [`src/firebase.ts`](src/firebase.ts) (top) |
-| App Check: `initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(…) })` + dev-only debug token | [`src/firebase.ts`](src/firebase.ts) |
-| `getAI(app, { backend: new GoogleAIBackend() })` | [`src/firebase.ts`](src/firebase.ts) |
-| **⚡ Reflex:** `getGenerativeModel(ai, { mode: InferenceMode.PREFER_ON_DEVICE, onDeviceParams, inCloudParams: { model } })` | [`src/firebase.ts`](src/firebase.ts) → `buildReflex()` |
-| **☁️ Brain:** `getGenerativeModel(ai, { mode: InferenceMode.ONLY_IN_CLOUD, inCloudParams: { model } })` | [`src/firebase.ts`](src/firebase.ts) → `buildBrain()` |
-| `generateContent()`, `response.inferenceSource`, latency, `AbortSignal` | [`src/firebase.ts`](src/firebase.ts) → `runReflex()` / `runBrain()` |
-| Reflex prompts (with personal rules) | [`src/ai/vision.ts`](src/ai/vision.ts), [`src/ai/voice.ts`](src/ai/voice.ts) |
-| Brain prompts: check, task, learn, report, help | [`src/ai/brain.ts`](src/ai/brain.ts) |
-| Orchestration: act now + refine in parallel, tasks, learning | [`src/main.ts`](src/main.ts) |
+| `import { getAI, getGenerativeModel, InferenceMode, Schema, … } from 'firebase/ai'` | [`src/firebase.ts#L23-L34`](src/firebase.ts#L23-L34) |
+| **App Check first:** `initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(…) })` (dev-only debug token on L76, compiled out of production) | [`src/firebase.ts#L71-L81`](src/firebase.ts#L71-L81) |
+| `getAI(app, { backend: new GoogleAIBackend() })`, created *after* App Check | [`src/firebase.ts#L84`](src/firebase.ts#L84) |
+| **⚡ Reflex:** `getGenerativeModel(ai, { mode, onDeviceParams, inCloudParams })`, `mode` = `InferenceMode.PREFER_ON_DEVICE` by default | [`src/firebase.ts#L172-L192`](src/firebase.ts#L172-L192) (`buildReflex`) |
+| **☁️ Brain:** `getGenerativeModel(ai, { mode: InferenceMode.ONLY_IN_CLOUD, inCloudParams })` | [`src/firebase.ts#L195-L207`](src/firebase.ts#L195-L207) (`buildBrain`) |
+| **`model.generateContent(…)` is called here**; the ⚡/☁️ label comes from `result.response.inferenceSource` (set by the SDK, never guessed) | [`src/firebase.ts#L236-L240`](src/firebase.ts#L236-L240) |
+| `runReflex()` / `runBrain()` | [`src/firebase.ts#L246`](src/firebase.ts#L246), [`#L256`](src/firebase.ts#L256) |
+| Reflex call sites: camera, voice/text | [`src/main.ts#L227`](src/main.ts#L227), [`src/main.ts#L315`](src/main.ts#L315) |
+| Brain call sites: check, task, learn, report, help | [`src/main.ts#L263`](src/main.ts#L263), [`#L399`](src/main.ts#L399), [`#L459`](src/main.ts#L459), [`#L494`](src/main.ts#L494), [`#L527`](src/main.ts#L527) |
+| Reflex prompts (with personal rules) | [`src/ai/vision.ts#L36`](src/ai/vision.ts#L36), [`src/ai/voice.ts#L24`](src/ai/voice.ts#L24) |
+| Brain prompts | [`src/ai/brain.ts`](src/ai/brain.ts) |
 
 Model names are set explicitly in `src/config.ts`: `cloudModel` (reflex cloud path) and `brainModel`.
 
@@ -125,7 +141,7 @@ npm install
 cp .env.example .env      # Windows: copy .env.example .env
 npm run dev               # http://localhost:5173
 ```
-Without Firebase config the app still runs: Mock arm, manual grips and STOP all work, and the AI panels say AI is disabled. Run the unit tests with `npm test` (also part of `npm run build`).
+Without Firebase config (or without the reCAPTCHA Enterprise key, because **AI only starts after App Check**), the app still runs: Mock arm, manual grips and STOP all work, and the AI panels explain why AI is disabled. Run the unit tests with `npm test` (also part of `npm run build`).
 
 ### 3. Create the Firebase project and enable AI Logic
 1. In the [Firebase console](https://console.firebase.google.com/), create a project.
@@ -155,7 +171,7 @@ firebase login
 firebase use --add        # pick your project
 npm run deploy            # = tsc + vite build + firebase deploy --only hosting
 ```
-Live at `https://<project-id>.web.app`. **Use this HTTPS URL on the Android phone**: Web Serial requires a secure context.
+Vite bakes the `VITE_*` values from your `.env` into the build, so deploy from a machine that has the filled-in `.env`. Live at `https://<project-id>.web.app`. **Use this HTTPS URL on the Android phone**: Web Serial requires a secure context.
 
 ## Hardware
 
@@ -179,25 +195,40 @@ The `SerialTransport` calls `navigator.serial.requestPort({ allowedBluetoothServ
 - **Last reply `ERR:not calibrated`:** finish the calibration checklist in WIRING.md and set `CALIBRATED = true`.
 - **Uno resets when the hand closes:** the servo supply is too weak or the grounds aren't shared (WIRING.md → Power).
 
-## What I built during the hackathon
-- The GripSense web app: transport layer (Web Serial for the HC-05 on laptop and Android, Web Bluetooth NUS, Mock), safety gate with stop epoch, animated SVG mock hand, manual grips, settings.
+## What was built during the submission period
+
+**Existed before the hackathon:** the 3D-printed **InMoov** hand/forearm hardware (printed parts, servos, tendons). No software from before the hackathon is used.
+
+**Built during the submission period (Nov 2026):**
+- The whole GripSense web app: transport layer (Web Serial for the HC-05 on laptop and Android Chrome, Web Bluetooth NUS, Mock arm), safety gate with stop epoch, animated SVG hand, manual grips, settings.
 - **Local ⚡ reflexes + cloud ☁️ brain** with Firebase AI Logic: two `PREFER_ON_DEVICE` reflex models (vision and text) and `ONLY_IN_CLOUD` brain models.
-  - Eyes → brain pipeline: only the text description goes to the cloud.
+  - Eyes → brain pipeline (only the text description goes to the cloud).
   - Act now, refine in parallel, with brain suggestion cards.
-  - Command-vs-task routing, and brain task planning with tap-per-step.
-  - Usage log, and **personal rules learned in the cloud and injected into the local prompts** (daily auto-learn).
+  - Command-vs-task routing, and task planning with tap-per-step.
+  - Usage log, and personal rules learned in the cloud and injected into the local prompts.
   - Therapist report, and troubleshooting grounded in WIRING.md.
   - Role/location/latency badges, and brain-offline handling.
 - Validation for every AI JSON shape, with unit tests (`npm test`).
-- App Check with reCAPTCHA Enterprise, plus a dev-only debug token.
-- Arduino firmware: line protocol, smooth motion, hard STOP (freeze), calibration mode, optional hardware-serial mode.
-- *(EDIT: which parts of the 3D-printed InMoov arm you built before vs. during the hackathon.)*
+- App Check with reCAPTCHA Enterprise (fail-closed), dev-only debug token.
+- The serial **command protocol** and the **Arduino firmware** (smooth motion, hard STOP, calibration mode), plus WIRING.md.
 
 ## Limitations / next steps
 - AI grip choice is a suggestion. The user stays in control (confirm step, Apply cards, tap-per-step tasks, STOP).
 - The brain only sees what the reflex describes. A wrong description leads to a wrong second look; the user's corrections feed the learning loop.
 - On-device image support depends on the user's Chrome build. The badge always shows what really happened.
 - Next: an EMG trigger for "Grab", per-user grip preferences, and a BLE board option.
+
+## Third-party software and credits
+
+| Component | Use | License |
+|---|---|---|
+| [Firebase JS SDK](https://github.com/firebase/firebase-js-sdk) (`firebase`) | Firebase AI Logic, App Check, App (runtime) | Apache-2.0 |
+| [Vite](https://github.com/vitejs/vite) | Dev server + build (dev only) | MIT |
+| [TypeScript](https://github.com/microsoft/TypeScript) | Type checking (dev only) | Apache-2.0 |
+| Arduino `Servo` and `SoftwareSerial` libraries | Firmware (bundled with the Arduino IDE) | LGPL-2.1 (linked when compiled; not redistributed in this repo) |
+| [InMoov](https://inmoov.fr/) by Gaël Langevin | The 3D-printed hand design (hardware only; no InMoov files are in this repo) | CC BY-NC (see inmoov.fr) |
+
+No third-party images, icons or fonts are bundled: icons are Unicode emoji, the hand is an SVG drawn in code, and text uses system fonts. All are compatible with this project's MIT license. GripSense is free and non-commercial, which matches InMoov's non-commercial terms.
 
 ## License
 [MIT](LICENSE)

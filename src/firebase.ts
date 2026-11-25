@@ -37,17 +37,30 @@ import { AI, GRIPS } from './config';
 export { InferenceMode };
 export type Mode = (typeof InferenceMode)[keyof typeof InferenceMode];
 
-const env = import.meta.env;
+// NOTE: read import.meta.env.* directly (not via an alias) so Vite replaces each value at build
+// time and removes the dev-only debug-token branch from the production bundle.
 const firebaseConfig = {
-  apiKey: env.VITE_FIREBASE_API_KEY,
-  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
-  projectId: env.VITE_FIREBASE_PROJECT_ID,
-  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: env.VITE_FIREBASE_APP_ID,
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
 };
+const recaptchaSiteKey = import.meta.env.VITE_RECAPTCHA_ENTERPRISE_SITE_KEY;
 
-export const firebaseConfigured = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId);
+const hasFirebaseConfig = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId);
+
+/**
+ * AI is enabled ONLY when App Check can be initialized first (fail closed):
+ * no reCAPTCHA Enterprise key -> no App Check -> no AI calls at all.
+ */
+export const firebaseConfigured = hasFirebaseConfig && Boolean(recaptchaSiteKey);
+export const aiDisabledReason = !hasFirebaseConfig
+  ? 'AI disabled: add your Firebase config to .env (see README). Manual grips, Mock arm and STOP still work.'
+  : !recaptchaSiteKey
+    ? 'AI disabled: App Check is required. Add VITE_RECAPTCHA_ENTERPRISE_SITE_KEY to .env (see README).'
+    : null;
 
 let app: FirebaseApp | null = null;
 let ai: FirebaseAI | null = null;
@@ -55,22 +68,19 @@ let ai: FirebaseAI | null = null;
 if (firebaseConfigured) {
   app = initializeApp(firebaseConfig);
 
-  // --- App Check -----------------------------------------------------------
-  // Dev only: debug token. `true` makes the SDK print a token in the console that you
-  // register in Firebase Console > App Check > Manage debug tokens. Never enabled in production builds.
-  if (env.DEV) {
-    self.FIREBASE_APPCHECK_DEBUG_TOKEN = env.VITE_APPCHECK_DEBUG_TOKEN || true;
+  // --- 1. App Check FIRST, before the AI service exists ----------------------
+  // Dev only (`npm run dev`): debug token. `true` makes the SDK print a token in the console that you
+  // register in Firebase Console > App Check > Manage debug tokens. This branch is compiled out of
+  // production builds (`npm run build`), where reCAPTCHA Enterprise is the only provider.
+  if (import.meta.env.DEV) {
+    self.FIREBASE_APPCHECK_DEBUG_TOKEN = import.meta.env.VITE_APPCHECK_DEBUG_TOKEN || true;
   }
-  if (env.VITE_RECAPTCHA_ENTERPRISE_SITE_KEY) {
-    initializeAppCheck(app, {
-      provider: new ReCaptchaEnterpriseProvider(env.VITE_RECAPTCHA_ENTERPRISE_SITE_KEY),
-      isTokenAutoRefreshEnabled: true,
-    });
-  } else {
-    console.warn('[GripSense] VITE_RECAPTCHA_ENTERPRISE_SITE_KEY missing: App Check not initialized.');
-  }
+  initializeAppCheck(app, {
+    provider: new ReCaptchaEnterpriseProvider(recaptchaSiteKey!),
+    isTokenAutoRefreshEnabled: true,
+  });
 
-  // --- Firebase AI Logic (Gemini Developer API backend: free tier) ---------
+  // --- 2. Firebase AI Logic (Gemini Developer API backend: free tier) --------
   ai = getAI(app, { backend: new GoogleAIBackend() });
 }
 
