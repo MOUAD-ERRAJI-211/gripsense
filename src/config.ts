@@ -45,7 +45,8 @@ export const BLE = {
 
 /** AI settings. Cloud model names must always be explicit. */
 export const AI = {
-  cloudModel: 'gemini-3.5-flash-lite',
+  cloudModel: 'gemini-3.5-flash-lite', // reflex fallback when a device has no Gemini Nano
+  brainModel: 'gemini-3.6-flash', // cloud brain: deeper reasoning, planning, learning (check the model list in Firebase console)
   defaultConfidenceThreshold: 0.6,
   imageMaxSide: 512, // downscale frames before sending (faster, cheaper, less data)
   jpegQuality: 0.8,

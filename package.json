@@ -4,10 +4,11 @@
   "description": "GripSense: camera + voice AI grip selection for a 3D-printed prosthetic arm, using Firebase AI Logic hybrid (on-device + cloud) inference.",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && node --test \"tests/**/*.test.ts\" && vite build",
     "preview": "vite preview",
     "typecheck": "tsc",
-    "deploy": "npm run build && firebase deploy --only hosting"
+    "deploy": "npm run build && firebase deploy --only hosting",
+    "test": "node --test \"tests/**/*.test.ts\""
   },
   "keywords": [],
   "author": "",

@@ -1,15 +1,22 @@
 /**
  * ============================================================================
- *  FIREBASE AI LOGIC — HYBRID INFERENCE LIVES HERE
+ *  FIREBASE AI LOGIC — LOCAL "REFLEXES" + CLOUD "BRAIN"
  * ============================================================================
- *  - Firebase app + App Check (reCAPTCHA Enterprise; debug token in dev only)
- *  - getGenerativeModel(ai, { mode: InferenceMode.PREFER_ON_DEVICE, ... })
- *    -> runs on Gemini Nano in Chrome when available, otherwise cloud Gemini.
- *  - Two models on purpose:
- *      visionModel: expects text+image (camera grip selection)
- *      textModel:   expects text only  (voice / typed commands)
- *    Chrome checks availability per input type. If this Chrome's Nano cannot take
- *    images, the vision model falls back to cloud while the text model still runs on-device.
+ *  Both roles come from the same SDK (`firebase/ai`) and complement each other:
+ *
+ *  ⚡ REFLEX models: getGenerativeModel(ai, { mode: InferenceMode.PREFER_ON_DEVICE, ... })
+ *     Fast + private, run on Gemini Nano in Chrome. Jobs: see the object and pick a grip,
+ *     map a phrase to a grip, decide "single command vs. task".
+ *     Two instances on purpose (vision = text+image, text = text only): Chrome checks
+ *     on-device availability per declared input type, so text reflexes stay on-device even
+ *     where Nano can't take images.
+ *     Accessibility note: on devices without Gemini Nano (e.g. Android Chrome) the SDK runs the
+ *     reflexes in the cloud instead, so the app works anywhere. That is NOT what the cloud is for.
+ *
+ *  ☁️ BRAIN models: getGenerativeModel(ai, { mode: InferenceMode.ONLY_IN_CLOUD, ... })
+ *     Deep reasoning on TEXT only (never camera images): double-check the grip in parallel,
+ *     plan multi-step tasks, learn personal rules that are injected back into the reflex prompts,
+ *     therapist report, troubleshooting.
  */
 import { initializeApp, FirebaseApp } from 'firebase/app';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
@@ -23,6 +30,7 @@ import {
   AI as FirebaseAI,
   Part,
   LanguageModelExpected,
+  ObjectSchema,
 } from 'firebase/ai';
 import { AI, GRIPS } from './config';
 
@@ -66,117 +74,138 @@ if (firebaseConfigured) {
   ai = getAI(app, { backend: new GoogleAIBackend() });
 }
 
-// Structured-output schemas ---------------------------------------------------
-// On-device (Chrome Prompt API) takes a plain JSON Schema via `responseConstraint`.
-const visionJsonSchema = {
+const GRIP_ENUM = [...GRIPS];
+const COMMAND_ENUM = [...GRIPS, 'STOP', 'NONE'];
+
+// ---------------------------------------------------------------------------
+// REFLEX schemas. On-device (Chrome Prompt API) takes plain JSON Schema via
+// `responseConstraint`; cloud takes the SDK's Schema builder via `responseSchema`.
+// ---------------------------------------------------------------------------
+const reflexVisionJson = {
   type: 'object',
   properties: {
     object: { type: 'string' },
-    grip: { type: 'string', enum: [...GRIPS] },
+    description: { type: 'string' },
+    grip: { type: 'string', enum: GRIP_ENUM },
     confidence: { type: 'number', minimum: 0, maximum: 1 },
     reason: { type: 'string' },
   },
-  required: ['object', 'grip', 'confidence', 'reason'],
+  required: ['object', 'description', 'grip', 'confidence', 'reason'],
 };
-const voiceJsonSchema = {
-  type: 'object',
-  properties: {
-    command: { type: 'string', enum: [...GRIPS, 'STOP', 'NONE'] },
-    confidence: { type: 'number', minimum: 0, maximum: 1 },
-    reason: { type: 'string' },
-  },
-  required: ['command', 'confidence', 'reason'],
-};
-const taskJsonSchema = {
-  type: 'object',
-  properties: {
-    goal: { type: 'string' },
-    steps: {
-      type: 'array',
-      minItems: 1,
-      maxItems: 8,
-      items: {
-        type: 'object',
-        properties: { grip: { type: 'string', enum: [...GRIPS] }, description: { type: 'string' } },
-        required: ['grip', 'description'],
-      },
-    },
-  },
-  required: ['goal', 'steps'],
-};
-// Cloud Gemini takes the SDK's Schema builder via generationConfig.responseSchema.
-const visionCloudSchema = Schema.object({
+const reflexVisionCloud = Schema.object({
   properties: {
     object: Schema.string(),
-    grip: Schema.enumString({ enum: [...GRIPS] }),
+    description: Schema.string(),
+    grip: Schema.enumString({ enum: GRIP_ENUM }),
     confidence: Schema.number(),
     reason: Schema.string(),
   },
 });
-const voiceCloudSchema = Schema.object({
+const reflexTextJson = {
+  type: 'object',
   properties: {
-    command: Schema.enumString({ enum: [...GRIPS, 'STOP', 'NONE'] }),
+    kind: { type: 'string', enum: ['COMMAND', 'TASK', 'NONE'] },
+    command: { type: 'string', enum: COMMAND_ENUM },
+    confidence: { type: 'number', minimum: 0, maximum: 1 },
+    reason: { type: 'string' },
+  },
+  required: ['kind', 'command', 'confidence', 'reason'],
+};
+const reflexTextCloud = Schema.object({
+  properties: {
+    kind: Schema.enumString({ enum: ['COMMAND', 'TASK', 'NONE'] }),
+    command: Schema.enumString({ enum: COMMAND_ENUM }),
     confidence: Schema.number(),
     reason: Schema.string(),
   },
 });
 
-const taskCloudSchema = Schema.object({
-  properties: {
-    goal: Schema.string(),
-    steps: Schema.array({
-      items: Schema.object({
-        properties: { grip: Schema.enumString({ enum: [...GRIPS] }), description: Schema.string() },
+// ---------------------------------------------------------------------------
+// BRAIN schemas (cloud only).
+// ---------------------------------------------------------------------------
+const brainSchemas: Record<BrainJob, ObjectSchema> = {
+  check: Schema.object({
+    properties: {
+      agree: Schema.boolean(),
+      betterGrip: Schema.enumString({ enum: [...GRIPS, 'NONE'] }), // NONE = no better grip
+      advice: Schema.string(),
+    },
+  }),
+  task: Schema.object({
+    properties: {
+      goal: Schema.string(),
+      steps: Schema.array({
+        items: Schema.object({
+          properties: { grip: Schema.enumString({ enum: GRIP_ENUM }), instruction: Schema.string() },
+        }),
       }),
-    }),
-  },
-});
+    },
+  }),
+  learn: Schema.object({ properties: { rules: Schema.array({ items: Schema.string() }) } }),
+  report: Schema.object({ properties: { report: Schema.string() } }),
+  help: Schema.object({
+    properties: { steps: Schema.array({ items: Schema.string() }), safety: Schema.string() },
+  }),
+};
 
 const TEXT_EN: LanguageModelExpected = { type: 'text', languages: ['en'] };
 
-export type ModelKind = 'vision' | 'text' | 'task';
+export type ReflexKind = 'vision' | 'text';
+export type BrainJob = 'check' | 'task' | 'learn' | 'report' | 'help';
 
-function buildModel(kind: ModelKind, mode: Mode): GenerativeModel {
+function requireAI() {
   if (!ai) throw new Error('Firebase is not configured (see .env.example).');
+  return ai;
+}
+
+/** ⚡ REFLEX: hybrid, PREFER_ON_DEVICE by default (Settings can switch modes for the demo). */
+function buildReflex(kind: ReflexKind, mode: Mode): GenerativeModel {
   const vision = kind === 'vision';
-  const jsonSchema = kind === 'vision' ? visionJsonSchema : kind === 'text' ? voiceJsonSchema : taskJsonSchema;
-  const cloudSchema = kind === 'vision' ? visionCloudSchema : kind === 'text' ? voiceCloudSchema : taskCloudSchema;
-  // >>> THE HYBRID CALL <<<
-  return getGenerativeModel(ai, {
-    mode, // InferenceMode.PREFER_ON_DEVICE by default (user can change it in Settings)
+  return getGenerativeModel(requireAI(), {
+    mode,
     onDeviceParams: {
       createOptions: {
         expectedInputs: vision ? [TEXT_EN, { type: 'image' }] : [TEXT_EN],
         expectedOutputs: [TEXT_EN],
       },
-      promptOptions: { responseConstraint: jsonSchema },
+      promptOptions: { responseConstraint: vision ? reflexVisionJson : reflexTextJson },
     },
     inCloudParams: {
       model: AI.cloudModel, // always explicit
       generationConfig: {
         temperature: 0.2,
         responseMimeType: 'application/json',
-        responseSchema: cloudSchema,
+        responseSchema: vision ? reflexVisionCloud : reflexTextCloud,
       },
     },
   });
 }
 
-let currentMode: Mode = InferenceMode.PREFER_ON_DEVICE;
-let models: Partial<Record<ModelKind, GenerativeModel>> = {};
-/** Separate ONLY_IN_CLOUD models: used for the "second opinion" and the cloud-only task assistant. */
-const cloudModels: Partial<Record<ModelKind, GenerativeModel>> = {};
+/** ☁️ BRAIN: ONLY_IN_CLOUD, text in / validated JSON out. */
+function buildBrain(job: BrainJob): GenerativeModel {
+  return getGenerativeModel(requireAI(), {
+    mode: InferenceMode.ONLY_IN_CLOUD,
+    inCloudParams: {
+      model: AI.brainModel, // always explicit
+      generationConfig: {
+        temperature: job === 'report' ? 0.5 : 0.3,
+        responseMimeType: 'application/json',
+        responseSchema: brainSchemas[job],
+      },
+    },
+  });
+}
 
-export function setInferenceMode(mode: Mode) {
-  currentMode = mode;
-  models = {}; // rebuilt lazily
+let reflexMode: Mode = InferenceMode.PREFER_ON_DEVICE;
+let reflexModels: Partial<Record<ReflexKind, GenerativeModel>> = {};
+const brainModels: Partial<Record<BrainJob, GenerativeModel>> = {};
+
+export function setReflexMode(mode: Mode) {
+  reflexMode = mode;
+  reflexModels = {}; // rebuilt lazily
 }
-export function getInferenceMode() {
-  return currentMode;
-}
-function getModel(kind: ModelKind, cloudOnly: boolean) {
-  if (cloudOnly) return (cloudModels[kind] ??= buildModel(kind, InferenceMode.ONLY_IN_CLOUD));
-  return (models[kind] ??= buildModel(kind, currentMode));
+export function getReflexMode() {
+  return reflexMode;
 }
 
 /** True if this browser exposes Chrome's built-in Prompt API (Gemini Nano). */
@@ -184,43 +213,57 @@ export function hasPromptApi() {
   return typeof window !== 'undefined' && 'LanguageModel' in window;
 }
 
+export type Role = 'reflex' | 'brain';
 export interface AIResult {
   text: string;
+  role: Role;
   source: 'on_device' | 'in_cloud';
   ms: number;
 }
 
-/**
- * Run a prompt and report where it actually ran + latency.
- *  - default: hybrid model using the mode chosen in Settings (PREFER_ON_DEVICE by default)
- *  - cloudOnly: ONLY_IN_CLOUD model (second opinion / task assistant)
- *  - signal: AbortSignal. STOP aborts cloud HTTP requests. (On-device prompts can't be aborted
- *    through the SDK, so callers ALSO check the stop epoch before using any result.)
- */
-export async function runHybrid(
-  kind: ModelKind,
-  parts: (string | Part)[],
-  opts: { cloudOnly?: boolean; signal?: AbortSignal } = {},
-): Promise<AIResult> {
-  // The SDK silently uses the cloud when window.LanguageModel is absent, even in ONLY_ON_DEVICE.
-  // Make that mode honest for the demo.
-  if (!opts.cloudOnly && currentMode === InferenceMode.ONLY_ON_DEVICE && !hasPromptApi()) {
-    throw new Error('ONLY_ON_DEVICE selected, but this Chrome has no built-in Prompt API (Gemini Nano). See README > Chrome flags.');
-  }
-  const model = getModel(kind, !!opts.cloudOnly);
+async function timed(model: GenerativeModel, role: Role, parts: (string | Part)[], signal?: AbortSignal): Promise<AIResult> {
   const t0 = performance.now();
-  const result = await model.generateContent(parts, opts.signal ? { signal: opts.signal } : undefined);
-  const ms = Math.round(performance.now() - t0);
+  const result = await model.generateContent(parts, signal ? { signal } : undefined);
   return {
     text: result.response.text(),
+    role,
     source: result.response.inferenceSource === 'on_device' ? 'on_device' : 'in_cloud',
-    ms,
+    ms: Math.round(performance.now() - t0),
   };
+}
+
+/** ⚡ Run a reflex. `source` in the result says where it really ran. */
+export async function runReflex(kind: ReflexKind, parts: (string | Part)[], signal?: AbortSignal): Promise<AIResult> {
+  // The SDK silently uses the cloud when window.LanguageModel is absent, even in ONLY_ON_DEVICE.
+  if (reflexMode === InferenceMode.ONLY_ON_DEVICE && !hasPromptApi()) {
+    throw new Error('ONLY_ON_DEVICE selected, but this Chrome has no built-in Prompt API (Gemini Nano). See README > Chrome flags.');
+  }
+  const model = (reflexModels[kind] ??= buildReflex(kind, reflexMode));
+  return timed(model, 'reflex', parts, signal);
+}
+
+/** ☁️ Run a brain job. Text only, by construction: the signature accepts no image parts. */
+export async function runBrain(job: BrainJob, prompt: string, signal?: AbortSignal): Promise<AIResult> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) throw new BrainOfflineError();
+  const model = (brainModels[job] ??= buildBrain(job));
+  try {
+    return await timed(model, 'brain', [prompt], signal);
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    if (!navigator.onLine || /fetch|network/i.test((e as Error)?.message ?? '')) throw new BrainOfflineError();
+    throw e;
+  }
+}
+
+export class BrainOfflineError extends Error {
+  constructor() {
+    super('Brain offline, reflexes still working');
+  }
 }
 
 type Availability = 'available' | 'downloadable' | 'downloading' | 'unavailable' | 'no-api';
 
-/** Ask Chrome directly whether Nano can handle text / image prompts (for the Settings page). */
+/** Ask Chrome directly whether Nano can handle text / image prompts (for Settings + privacy notice). */
 export async function onDeviceAvailability(): Promise<{ text: Availability; image: Availability }> {
   const LM = (window as unknown as { LanguageModel?: { availability(o: unknown): Promise<Availability> } }).LanguageModel;
   if (!LM) return { text: 'no-api', image: 'no-api' };
@@ -235,6 +278,6 @@ export async function onDeviceAvailability(): Promise<{ text: Availability; imag
 }
 
 /** Trigger the Gemini Nano download (must be called from a user click). */
-export async function downloadOnDeviceModel(kind: 'vision' | 'text', onProgress: (p: number) => void) {
-  await getModel(kind, false).initializeDeviceModel(onProgress);
+export async function downloadOnDeviceModel(kind: ReflexKind, onProgress: (p: number) => void) {
+  await (reflexModels[kind] ??= buildReflex(kind, reflexMode)).initializeDeviceModel(onProgress);
 }

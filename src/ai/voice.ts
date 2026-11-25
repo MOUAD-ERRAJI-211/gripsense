@@ -1,4 +1,5 @@
-import { GRIPS, GRIP_INFO, Grip, LOCAL_VOICE_KEYWORDS } from '../config';
+import { GRIPS, GRIP_INFO, type Grip, LOCAL_VOICE_KEYWORDS } from '../config.ts';
+import { rulesBlock } from './rulesText.ts';
 
 /**
  * Local (no-AI) matching. Rules:
@@ -16,15 +17,21 @@ export function matchLocal(transcript: string): Grip | 'STOP' | null {
 
 const gripList = GRIPS.map((g) => `- ${g}: ${GRIP_INFO[g].useFor}`).join('\n');
 
-/** Prompt for mapping a spoken/typed phrase to one command (text-only model). */
-export function voiceParts(text: string): string[] {
-  return [`You map spoken commands for a prosthetic hand to one command.
+/**
+ * ⚡ REFLEX text prompt: classify the phrase as ONE grip command, a multi-step TASK, or NONE.
+ * Personal rules learned by the brain are injected here.
+ */
+export function reflexTextParts(text: string, rules: string[]): string[] {
+  return [`You are the fast reflex of a prosthetic hand. Classify what the user said.
+- kind "COMMAND": the user wants ONE hand action now. Put it in "command".
+- kind "TASK": the user describes a goal that needs several steps (e.g. "pour me a glass of water",
+  "open the jar"). Set "command" to "NONE"; a planner will handle it.
+- kind "NONE": not a hand command, or unclear. Set "command" to "NONE".
 Commands:
 ${gripList}
 - STOP: stop all movement immediately
-- NONE: the phrase is not a hand command or is unclear
-User said: "${text.replace(/"/g, "'").slice(0, 200)}"
-Reply ONLY with JSON: {"command": one of [${[...GRIPS, 'STOP', 'NONE'].join(', ')}], "confidence": number 0-1, "reason": short string}.
+${rulesBlock(rules)}User said: "${text.replace(/"/g, "'").slice(0, 200)}"
+Reply ONLY with JSON: {"kind": "COMMAND"|"TASK"|"NONE", "command": one of [${[...GRIPS, 'STOP', 'NONE'].join(', ')}], "confidence": number 0-1, "reason": short string}.
 Use confidence below 0.6 if the phrase is ambiguous.`];
 }
 

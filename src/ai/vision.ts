@@ -1,5 +1,6 @@
 import type { Part } from 'firebase/ai';
 import { AI, GRIPS, GRIP_INFO } from '../config';
+import { rulesBlock } from './rulesText';
 
 let stream: MediaStream | null = null;
 
@@ -31,14 +32,15 @@ export function captureFrame(video: HTMLVideoElement, canvas: HTMLCanvasElement)
 
 const gripList = GRIPS.map((g) => `- ${g}: ${GRIP_INFO[g].useFor}`).join('\n');
 
-export const VISION_PROMPT = `You control a prosthetic hand. Look at the main object in the image that the user wants to pick up.
+/** ⚡ REFLEX vision prompt. Personal rules learned by the brain are injected here. */
+export function visionParts(jpegBase64: string, rules: string[]): (string | Part)[] {
+  const prompt = `You are the fast reflex of a prosthetic hand. Look at the main object the user wants to pick up.
 Choose the single best grip from this list:
 ${gripList}
-Reply ONLY with JSON: {"object": string, "grip": one of [${GRIPS.join(', ')}], "confidence": number 0-1, "reason": short string}.
+${rulesBlock(rules)}Also describe the object in one short sentence for a planner that cannot see the image:
+size, material, how full it is, fragility, and a weight guess (e.g. "tall plastic bottle, about half full, ~0.6 kg, not fragile").
+Reply ONLY with JSON: {"object": string, "description": string, "grip": one of [${GRIPS.join(', ')}], "confidence": number 0-1, "reason": short string}.
 Be honest about confidence: use below 0.6 if the object is unclear, unusual, partly hidden, or several grips could work.
 If no graspable object is clearly visible, use grip "OPEN" with confidence below 0.3.`;
-
-/** Prompt parts for one camera frame (image + instructions). */
-export function visionParts(jpegBase64: string): (string | Part)[] {
-  return [VISION_PROMPT, { type: 'inlineData', inlineData: { mimeType: 'image/jpeg', data: jpegBase64 } }];
+  return [prompt, { type: 'inlineData', inlineData: { mimeType: 'image/jpeg', data: jpegBase64 } }];
 }

@@ -1,110 +1,113 @@
 # 🦾 GripSense
 
-**Camera and voice grip selection for a 3D-printed prosthetic arm, powered by Firebase AI Logic hybrid inference (Gemini Nano on-device first, cloud Gemini when the device can't, or when the local model is unsure).**
+> **The arm's reflexes run locally for speed and privacy; its brain lives in the cloud to plan, double-check and learn, and it teaches the reflexes to get better every day.**
 
-Built for **#BuildHybridAI 2026**. Free, open source (MIT). Runs in **Chrome on a laptop or an Android phone**, both controlling the same arm over Bluetooth.
+AI grip control for a 3D-printed prosthetic hand. Built with **Firebase AI Logic** for **#BuildHybridAI 2026**. Free, open source (MIT). Runs in **Chrome on a laptop or an Android phone**, both controlling the same arm over Bluetooth.
 
 ---
 
 ## What it does
 
-Low-cost 3D-printed prosthetic hands usually offer several grips (fist, pinch, tripod…), but switching between them is slow. The usual methods are muscle-signal sequences, app menus, or buttons on the hand that need the *other* hand to press. GripSense makes switching hands-free:
+Low-cost 3D-printed prosthetic hands offer several grips (fist, pinch, tripod…), but switching between them is slow and often needs the *other* hand. GripSense gives the hand two kinds of AI that work together:
 
-1. **Point the camera** at an object and tap **Grab**. Gemini picks the best grip, e.g. *pen → TRIPOD*, *bottle → POWER*, *key → KEY*.
-2. **Or just say it:** "grab the pen", "make a fist", "let go". Single words like "stop" and "open" are matched locally without AI, so they are instant.
-3. The grip goes to the arm over **Bluetooth** (HC-05, via Chrome's Web Serial API) as one line, e.g. `G:TRIPOD`.
-4. **Task assistant (cloud):** "pour me a glass of water" → a short list of grip steps. You tap **Next** for each step; nothing runs automatically.
-5. A **huge STOP button** (plus the Esc/Space keys) is always on screen. STOP never goes through AI.
+- **⚡ Reflexes (local, Gemini Nano in Chrome):** look at the object and pick a grip *instantly*. Turn "grab the pen" into a grip. Decide whether a phrase is one command or a whole task. The camera image never leaves the device.
+- **☁️ Brain (cloud Gemini):** while the hand is already moving, it double-checks the choice from a *text description* ("heavy, use POWER"). It plans multi-step tasks ("pour me a glass of water"), writes a weekly therapist report, and helps troubleshoot the hardware. It also **learns personal rules from your usage and injects them into the reflex prompts**, so the local AI gets better every day.
+- **No AI at all** for safety: a huge **STOP** button (and the Esc/Space keys), the single-word commands "stop"/"open", and manual grip buttons.
 
-**Who it helps:** people with upper-limb differences or amputations who use (or build) affordable 3D-printed prosthetic hands, and the makers and clinics that support them.
+**Who it helps:** people with upper-limb differences or amputations who use (or build) affordable 3D-printed prosthetic hands, and the makers and therapists who support them.
 
-## Why hybrid inference
+## How local and cloud AI complement each other
 
-A prosthetic hand is used everywhere: in the kitchen, on the bus, with or without Wi-Fi, on a good laptop or a cheap phone. No single place to run the AI is right for all of that, so GripSense routes each task to where it works best:
+| Job | Local ⚡ Reflex | Cloud ☁️ Brain |
+|---|:---:|:---:|
+| Recognize the object (image stays on device) | ✅ | |
+| Choose the grip instantly / voice → grip | ✅ | |
+| Detect "single command vs task" | ✅ | |
+| Deeper check in parallel (fragile, heavy, better grip) | | ✅ |
+| Multi-step task planning | | ✅ |
+| Learn personal rules → improve the local prompts | | ✅ |
+| Weekly therapist report, hardware troubleshooting | | ✅ |
+| STOP, manual grips | no AI | no AI |
 
-| Task | Runs where | Why |
-|---|---|---|
-| STOP, "open", manual grips | **No AI** | Safety and instant response. Never waits for a model. |
-| Voice → grip, simple object → grip | **On-device first** (⚡ Gemini Nano) | Fast, private (camera images of your home stay on the device), works offline |
-| Local model unsure (confidence below threshold) | **Cloud** (☁️ second opinion) | A bigger model double-checks hard or unusual objects |
-| Device can't run Gemini Nano (e.g. Android Chrome, weaker laptops) or the model is still downloading | **Cloud** | Accessibility: it works for everyone, not just people with high-end hardware |
-| Multi-step task planning ("pour me a glass of water") | **Cloud only** | Planning needs a larger model; each step still needs the user's tap |
+Neither one is a backup for the other. They have different jobs:
 
-**Same code, same arm, different hardware:** on a capable laptop with Gemini Nano, camera and voice requests run on-device and the badge shows **⚡ On-device**. Open the same URL on an Android phone, where Chrome has no Gemini Nano, and the identical requests fall back to the cloud, showing **☁️ Cloud**. Both control the real arm. Every AI answer shows its badge and latency, so you can see the routing happen.
+1. **Eyes → brain, privacy by design.** The reflex vision model returns `{object, description, grip, confidence, reason}`. **Only the short text description** (e.g. *"tall plastic bottle, half full, ~0.6 kg, not fragile"*) is ever sent to the brain, never the camera image. `runBrain()` only accepts a text prompt, so this holds by construction.
+2. **Act now, refine in parallel.** The hand moves on the local grip right away (validated JSON, confidence ≥ threshold, otherwise the user confirms). At the same time, the brain checks the description and grip and returns `{agree, betterGrip, advice}`. If it has something to say, a card appears: *"☁️ Brain: use ✊ POWER: heavy when full, support the base"* with an **Apply** button. **The brain never moves the arm by itself.**
+3. **The reflex routes, the brain plans.** The local text model classifies every phrase as `COMMAND`, `TASK` or `NONE`. Commands go straight to the hand. Tasks go to the brain, together with the latest local object description, and come back as validated steps `[{grip, instruction}]`. You tap **Next** for each step; nothing runs automatically.
+4. **The cloud teaches local.** Every decision is logged locally (object, local grip, brain suggestion, final choice, manual corrections). **Learn from my usage** (also automatic once a day when online, after ≥5 new entries) sends that *text* log to the brain. It returns up to 10 personal rules such as *"Prefer TRIPOD for pens and pencils"*. The rules are validated, listed in Settings (each can be deleted), and injected into the reflex prompts: *"Local AI improved by the cloud: N personal rules."*
+5. **Brain offline? Nothing breaks.** The header shows *"☁️ Brain offline · reflexes still working"*. Camera grips, voice grips and STOP keep working on-device.
 
-### How the cloud "second opinion" works (`src/ai/escalate.ts`)
-1. The request goes to the hybrid model (`InferenceMode.PREFER_ON_DEVICE`).
-2. If the answer came from **on-device** and is **invalid or below the confidence threshold**, and *Ask cloud when unsure* is on (the default), the **same request** (same image or phrase) is sent to an `ONLY_IN_CLOUD` model.
-3. Both answers are logged with their ⚡/☁️ badges and latencies. The more confident **valid** answer is used.
-4. That answer still goes through the safety gate: below the threshold → the user must confirm. If the cloud fails (e.g. offline), the on-device answer is used, with a confirmation.
-5. **STOP aborts the in-flight cloud request** (`AbortSignal`) and invalidates any answer that arrives afterwards.
+Every AI message is labelled with its role, where it ran, and its latency: **⚡ Reflex (local) · 140 ms** or **☁️ Brain (cloud) · 900 ms**.
+
+**Accessibility note:** on devices without Gemini Nano for websites (e.g. **Android Chrome**, weaker laptops), the Firebase AI Logic SDK runs the *reflexes* in the cloud too, labelled **☁️ Reflex (cloud)**, and the camera shows a clear notice that the image is processed in the cloud on that device. Same code, same arm: the app works on any device.
 
 ## Safety design
 
 - The arm **only** receives commands built by `src/arm/arm.ts` from the fixed grip list in `src/config.ts`. AI text is never forwarded to the arm.
-- Every AI response is **validated** (`src/ai/validate.ts`): it must be JSON, the grip must be in the list, and the confidence must be a number from 0 to 1. Task plans have 1–8 steps, each a valid grip; one bad step rejects the whole plan. Anything invalid → the arm does not move.
-- Confidence **below the threshold** (default 0.6, and it can never be set lower) → the user must confirm, even after the cloud second opinion.
-- **STOP** is sent first, synchronously. It then aborts all in-flight cloud requests, cancels pending confirmations, aborts a running task sequence, and increments a "stop epoch" so any late AI answer is discarded.
-- Task steps never run automatically. Each one needs a tap on **Next**.
-- The firmware fails safe: STOP freezes all fingers in place, garbage input triggers a STOP, and the servos stay unpowered until you mark the arm as calibrated.
-- **Mock arm mode** is the default on first run.
+- Every AI response, reflex or brain, is **validated** in `src/ai/validate.ts` (unit-tested: `npm test`). JSON only, grips must come from the list, confidence must be 0–1. A task plan has 1–8 valid steps, and one bad step rejects the whole plan. Personal rules must be one line, name a grip, and not look like instructions.
+- Only **reflex** grips can move the arm automatically, and only at confidence ≥ the threshold (default 0.6, can't be set lower). Below that, the user confirms.
+- **The brain never moves the arm.** "Apply" cards and task steps each need a tap.
+- **STOP** is sent first, synchronously. It then **aborts every pending reflex and brain request** (`AbortSignal`), removes "Apply" buttons, cancels confirmations, aborts a task sequence, and increments a *stop epoch* so any late answer is discarded.
+- Firmware: STOP freezes all fingers in place, garbage input triggers a STOP, and the servos stay unpowered until the arm is calibrated.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
   subgraph Browser["Chrome: laptop or Android (same web app)"]
-    CAM[Camera frame] --> VIS[vision.ts]
-    MIC[Web Speech / text box] --> LOC{Local keyword?}
-    LOC -- "stop / open / fist…" --> ARM
-    LOC -- "natural phrase" --> VOI[voice.ts]
-    VIS --> ESC["escalate.ts"]
-    VOI --> ESC
-    ESC --> HY["firebase.ts · getGenerativeModel(ai, { mode: PREFER_ON_DEVICE })"]
-    HY -->|"Nano available"| NANO["⚡ Gemini Nano (Chrome Prompt API)"]
-    HY -->|"no Nano (Android, weak laptop, downloading)"| CLOUD["☁️ Gemini via Firebase AI Logic<br/>protected by App Check"]
-    ESC -->|"on-device answer unsure"| CLOUD2["☁️ ONLY_IN_CLOUD second opinion"]
-    ESC --> VAL["validate.ts · JSON + grip list + confidence"]
-    VAL -->|"conf ≥ threshold"| ARM["arm.ts (only writer to the arm)"]
-    VAL -->|"low conf"| CONF[User confirms] --> ARM
-    TASK["Task assistant (cloud only)"] --> NEXT[User taps Next] --> ARM
-    STOP[["■ STOP / Esc / Space"]] ==>|"bypasses AI, aborts requests"| ARM
+    CAM[Camera frame] --> RV["⚡ Reflex vision<br/>PREFER_ON_DEVICE"]
+    MIC[Voice / text] --> LOC{"stop / open / fist?"}
+    LOC -- "yes (no AI)" --> ARM
+    LOC -- "no" --> RT["⚡ Reflex text<br/>COMMAND / TASK / NONE"]
+    RV -->|"validated grip"| GATE{"conf ≥ 0.6?"}
+    RT -->|"COMMAND"| GATE
+    GATE -->|yes| ARM["arm.ts (only writer to the arm)"]
+    GATE -->|no| CONF[User confirms] --> ARM
+    RV -->|"TEXT description only"| BC["☁️ Brain check<br/>agree / betterGrip / advice"]
+    BC --> CARD["Card + Apply (user tap)"] --> ARM
+    RT -->|"TASK"| BT["☁️ Brain plan"] --> STEPS["Steps: user taps Next"] --> ARM
+    LOG[("Usage log (localStorage)")] -->|"text"| BL["☁️ Brain learn"] -->|"personal rules"| RULES[("Rules")]
+    RULES -->|"injected into prompts"| RV
+    RULES --> RT
+    STOP[["■ STOP / Esc / Space"]] ==>|"bypasses AI, aborts all requests"| ARM
   end
   ARM -->|"Web Serial over Bluetooth RFCOMM: G:PINCH\n"| HC05[HC-05] --> MCU[Arduino Uno + 5 servos]
-  ARM -.->|"or Web Bluetooth NUS (future ESP32/HM-10)"| BLE[BLE board]
-  ARM -.->|"or Mock"| SVG[Animated SVG hand]
 ```
 
 ### Honest notes about on-device support (verified against `firebase@13.4.0`)
-
-- **Images on-device: supported by the SDK.** The SDK's Chrome adapter accepts JPEG/PNG `inlineData` and passes it to Chrome's Prompt API. Whether *your* Chrome runs image prompts on-device depends on the Chrome version and flags. The Settings panel shows Chrome's own answer (`text: available · image: …`). If image input isn't available, camera requests go to the cloud and **the badge says ☁️ Cloud**.
-- **Why two models (vision and text):** the SDK checks on-device availability against the *declared input types*. A single model declaring image input would send even text prompts to the cloud on a Chrome without multimodal Nano.
-- **`ONLY_ON_DEVICE` without Nano:** the SDK silently uses the cloud if `window.LanguageModel` doesn't exist. GripSense adds its own check and shows an error instead, so the mode demo is truthful.
-- **Speech-to-text:** Chrome's Web Speech API normally uses a Google server, so it needs internet. If your Chrome supports on-device speech recognition, GripSense turns it on. Offline without it, use the **text box**: the typed command still runs on Gemini Nano.
-- **Structured output:** on-device uses the Prompt API's `responseConstraint` (JSON Schema), and the cloud uses `responseSchema`. Both are validated again in the app.
+- **Images on-device: supported by the SDK.** Its Chrome adapter passes JPEG/PNG `inlineData` to Chrome's Prompt API. Whether *your* Chrome runs image prompts on-device depends on the Chrome version and flags. ⚙️ Settings shows Chrome's own answer (`text: available · image: …`), and the badge always shows where each request really ran.
+- **Why two reflex models (vision and text):** the SDK checks on-device availability against the *declared input types*. A single model declaring image input would push even the text reflexes to the cloud on a Chrome without multimodal Nano.
+- **`ONLY_ON_DEVICE` without Nano:** the SDK silently uses the cloud when `window.LanguageModel` is missing. GripSense shows an error instead, so the Settings mode demo is truthful.
+- **Speech-to-text:** Chrome's Web Speech API normally needs internet. If your Chrome supports on-device speech recognition, GripSense enables it. Offline without it, type in the text box: the reflex still runs on Gemini Nano.
+- **Structured output:** reflexes use the Prompt API's `responseConstraint` on-device and `responseSchema` in the cloud. The brain uses `responseSchema`. Everything is validated again in the app.
 
 ### Where Firebase AI Logic is imported and called
 
-| What | File |
+| What | Where |
 |---|---|
-| `import { getAI, getGenerativeModel, InferenceMode, … } from 'firebase/ai'` | [`src/firebase.ts`](src/firebase.ts) (top of file) |
+| `import { getAI, getGenerativeModel, InferenceMode, Schema, … } from 'firebase/ai'` | [`src/firebase.ts`](src/firebase.ts) (top) |
 | App Check: `initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(…) })` + dev-only debug token | [`src/firebase.ts`](src/firebase.ts) |
 | `getAI(app, { backend: new GoogleAIBackend() })` | [`src/firebase.ts`](src/firebase.ts) |
-| **`getGenerativeModel(ai, { mode, onDeviceParams, inCloudParams: { model: AI.cloudModel } })`** | [`src/firebase.ts`](src/firebase.ts) → `buildModel()` |
-| `model.generateContent(…)`, `response.inferenceSource`, latency, `AbortSignal` | [`src/firebase.ts`](src/firebase.ts) → `runHybrid()` |
-| Confidence escalation to `ONLY_IN_CLOUD` | [`src/ai/escalate.ts`](src/ai/escalate.ts) |
-| Prompts: camera (image), voice (text), task plan (text) | [`src/ai/vision.ts`](src/ai/vision.ts), [`src/ai/voice.ts`](src/ai/voice.ts), [`src/ai/task.ts`](src/ai/task.ts) |
-| Nano download button (`initializeDeviceModel`) | [`src/firebase.ts`](src/firebase.ts) → `downloadOnDeviceModel()` |
+| **⚡ Reflex:** `getGenerativeModel(ai, { mode: InferenceMode.PREFER_ON_DEVICE, onDeviceParams, inCloudParams: { model } })` | [`src/firebase.ts`](src/firebase.ts) → `buildReflex()` |
+| **☁️ Brain:** `getGenerativeModel(ai, { mode: InferenceMode.ONLY_IN_CLOUD, inCloudParams: { model } })` | [`src/firebase.ts`](src/firebase.ts) → `buildBrain()` |
+| `generateContent()`, `response.inferenceSource`, latency, `AbortSignal` | [`src/firebase.ts`](src/firebase.ts) → `runReflex()` / `runBrain()` |
+| Reflex prompts (with personal rules) | [`src/ai/vision.ts`](src/ai/vision.ts), [`src/ai/voice.ts`](src/ai/voice.ts) |
+| Brain prompts: check, task, learn, report, help | [`src/ai/brain.ts`](src/ai/brain.ts) |
+| Orchestration: act now + refine in parallel, tasks, learning | [`src/main.ts`](src/main.ts) |
+
+Model names are set explicitly in `src/config.ts`: `cloudModel` (reflex cloud path) and `brainModel`.
 
 ## Project structure
 
 ```
-src/config.ts         ← ALL hardware settings: grips, command format, baud rate, BLE UUIDs, cloud model
-src/firebase.ts       ← Firebase app, App Check, firebase/ai hybrid + cloud-only models
+src/config.ts         ← ALL hardware settings: grips, command format, baud rate, BLE UUIDs, model names
+src/firebase.ts       ← Firebase app, App Check, ⚡ reflex models + ☁️ brain models
 src/arm/              transport.ts, serial.ts (HC-05: laptop + Android), ble.ts (NUS), mock.ts, arm.ts (safety gate)
-src/ai/               vision.ts, voice.ts, task.ts, escalate.ts, validate.ts
-src/ui/               hand.ts (animated SVG), log.ts, settings.ts
-src/main.ts           UI wiring
+src/ai/               vision.ts + voice.ts (reflex prompts), brain.ts (brain prompts), validate.ts,
+                      memory.ts (usage log + personal rules), rulesText.ts
+src/ui/               hand.ts (animated SVG), log.ts (role badges), settings.ts
+src/main.ts           UI wiring and orchestration
+tests/                node --test unit tests for every AI JSON shape + the usage log
 firmware/gripsense_arm/gripsense_arm.ino   Arduino Uno + HC-05 + 5 servos
 WIRING.md             wiring table + diagram, power, calibration checklist, HC-05 pairing
 ```
@@ -122,12 +125,12 @@ npm install
 cp .env.example .env      # Windows: copy .env.example .env
 npm run dev               # http://localhost:5173
 ```
-Without Firebase config the app still runs: Mock arm, manual grips and STOP all work, and the AI panels say AI is disabled.
+Without Firebase config the app still runs: Mock arm, manual grips and STOP all work, and the AI panels say AI is disabled. Run the unit tests with `npm test` (also part of `npm run build`).
 
 ### 3. Create the Firebase project and enable AI Logic
 1. In the [Firebase console](https://console.firebase.google.com/), create a project.
 2. **Project settings → Your apps → Add app → Web.** Copy the config values into `.env` (`VITE_FIREBASE_*`).
-3. **Build → AI Logic → Get started** → choose the **Gemini Developer API** (free tier).
+3. **Build → AI Logic → Get started** → choose the **Gemini Developer API** (free tier). Check that the model names in `src/config.ts` (`cloudModel`, `brainModel`) are in the console's model list, and change them if not.
 
 ### 4. App Check with reCAPTCHA Enterprise
 1. In Google Cloud Console (same project), enable the **reCAPTCHA Enterprise API**, then **Security → reCAPTCHA → Create key**: type *Website*, and add the domains `localhost`, `<project-id>.web.app`, `<project-id>.firebaseapp.com`.
@@ -137,7 +140,7 @@ Without Firebase config the app still runs: Mock arm, manual grips and STOP all 
 5. When requests show as verified in **App Check → APIs → Firebase AI Logic**, click **Enforce**.
 
 ### 5. Enable on-device Gemini Nano in Chrome (laptop)
-Chrome's requirements: Windows 10/11, macOS 13+, Linux or ChromeOS Plus; ~22 GB free disk space; a GPU with >4 GB VRAM *or* 16 GB RAM and 4+ CPU cores. (Android Chrome has no Gemini Nano for web pages, so it uses the cloud.)
+Chrome's requirements: Windows 10/11, macOS 13+, Linux or ChromeOS Plus; ~22 GB free disk space; a GPU with >4 GB VRAM *or* 16 GB RAM and 4+ CPU cores. (Android Chrome has no Gemini Nano for web pages, so the reflexes run in the cloud there.)
 1. `chrome://flags`:
    - `#optimization-guide-on-device-model` → **Enabled BypassPerfRequirement**
    - `#prompt-api-for-gemini-nano` → **Enabled**
@@ -177,14 +180,22 @@ The `SerialTransport` calls `navigator.serial.requestPort({ allowedBluetoothServ
 - **Uno resets when the hand closes:** the servo supply is too weak or the grounds aren't shared (WIRING.md → Power).
 
 ## What I built during the hackathon
-- The GripSense web app: transport layer (Web Serial for HC-05 on laptop and Android, Web Bluetooth NUS, Mock), safety gate with stop-epoch, animated SVG mock hand, manual grips, camera and voice grip selection, hybrid badge + latency log, settings page.
-- Hybrid inference with Firebase AI Logic: two `PREFER_ON_DEVICE` models (vision and text), **confidence escalation** to an `ONLY_IN_CLOUD` second opinion, a cloud-only **task assistant**, structured JSON output for both backends, response validation, honest `ONLY_ON_DEVICE` handling, and STOP aborting in-flight requests.
+- The GripSense web app: transport layer (Web Serial for the HC-05 on laptop and Android, Web Bluetooth NUS, Mock), safety gate with stop epoch, animated SVG mock hand, manual grips, settings.
+- **Local ⚡ reflexes + cloud ☁️ brain** with Firebase AI Logic: two `PREFER_ON_DEVICE` reflex models (vision and text) and `ONLY_IN_CLOUD` brain models.
+  - Eyes → brain pipeline: only the text description goes to the cloud.
+  - Act now, refine in parallel, with brain suggestion cards.
+  - Command-vs-task routing, and brain task planning with tap-per-step.
+  - Usage log, and **personal rules learned in the cloud and injected into the local prompts** (daily auto-learn).
+  - Therapist report, and troubleshooting grounded in WIRING.md.
+  - Role/location/latency badges, and brain-offline handling.
+- Validation for every AI JSON shape, with unit tests (`npm test`).
 - App Check with reCAPTCHA Enterprise, plus a dev-only debug token.
-- Arduino firmware: line protocol, smooth motion, hard STOP (freeze), a calibration mode with per-finger `F:` commands, and an optional hardware-serial mode.
+- Arduino firmware: line protocol, smooth motion, hard STOP (freeze), calibration mode, optional hardware-serial mode.
 - *(EDIT: which parts of the 3D-printed InMoov arm you built before vs. during the hackathon.)*
 
 ## Limitations / next steps
-- AI grip choice is a suggestion. The user stays in control (confirm step, STOP, tap-per-step tasks).
+- AI grip choice is a suggestion. The user stays in control (confirm step, Apply cards, tap-per-step tasks, STOP).
+- The brain only sees what the reflex describes. A wrong description leads to a wrong second look; the user's corrections feed the learning loop.
 - On-device image support depends on the user's Chrome build. The badge always shows what really happened.
 - Next: an EMG trigger for "Grab", per-user grip preferences, and a BLE board option.
 

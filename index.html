@@ -13,6 +13,7 @@
     <header class="topbar">
       <h1>🦾 GripSense</h1>
       <span id="status" class="pill pill-off" role="status" aria-live="polite">Disconnected</span>
+      <span id="brain-status" class="pill pill-brain-on" role="status" aria-live="polite">☁️ Brain online</span>
       <button id="connect" class="btn">Connect arm</button>
       <button id="settings-toggle" class="btn btn-ghost" aria-expanded="false" aria-controls="settings">⚙️<span class="sr">Settings</span></button>
     </header>
@@ -20,7 +21,7 @@
     <main id="main">
       <section id="settings" class="card" hidden aria-labelledby="settings-h">
         <h2 id="settings-h">Settings</h2>
-        <label class="row">Inference mode
+        <label class="row">⚡ Reflex inference mode (the ☁️ brain is always ONLY_IN_CLOUD)
           <select id="mode">
             <option value="prefer_on_device">PREFER_ON_DEVICE (default)</option>
             <option value="only_on_device">ONLY_ON_DEVICE</option>
@@ -38,7 +39,16 @@
         <label class="row">Auto-move confidence threshold: <output id="threshold-out">0.60</output>
           <input type="range" id="threshold" min="0.6" max="1" step="0.05" />
         </label>
-        <label class="row check"><input type="checkbox" id="ask-cloud" /> Ask cloud when unsure (on-device answer below threshold → cloud second opinion)</label>
+        <div class="row">
+          <strong>Personal rules (learned by the ☁️ brain, used by the ⚡ reflexes)</strong>
+          <span id="rules-status" class="muted"></span>
+          <ul id="rules" class="rules"></ul>
+          <div class="actions">
+            <button id="learn" class="btn">🧠 Learn from my usage</button>
+            <button id="clear-usage" class="btn btn-small">Clear usage log</button>
+          </div>
+          <span id="learn-result" class="muted" aria-live="polite"></span>
+        </div>
         <div class="row">
           <strong>On-device model (Gemini Nano):</strong>
           <span id="nano-status">checking…</span>
@@ -56,6 +66,7 @@
           <div>
             <div class="big" id="current-grip" aria-live="polite">OPEN</div>
             <div class="muted">Last reply: <code id="last-reply">—</code></div>
+            <div class="muted" id="rules-summary"></div>
           </div>
         </div>
       </section>
@@ -69,6 +80,7 @@
         <h2 id="cam-h">Camera grip</h2>
         <video id="video" playsinline muted aria-label="Camera preview"></video>
         <canvas id="canvas" hidden></canvas>
+        <p id="cam-privacy" class="notice" hidden></p>
         <div class="actions">
           <button id="cam-toggle" class="btn">Start camera</button>
           <button id="grab" class="btn btn-primary" disabled>📷 Grab</button>
@@ -77,7 +89,7 @@
       </section>
 
       <section class="card" aria-labelledby="voice-h">
-        <h2 id="voice-h">Voice &amp; text commands</h2>
+        <h2 id="voice-h">Voice &amp; text <span class="muted">a grip, or a task like "pour me a glass of water"</span></h2>
         <div class="actions">
           <button id="mic" class="btn btn-primary">🎤 Speak</button>
         </div>
@@ -89,19 +101,35 @@
         <div id="voice-result" class="result" aria-live="polite"></div>
       </section>
 
-      <section class="card" aria-labelledby="task-h">
-        <h2 id="task-h">Task assistant <span class="muted">☁️ cloud · you tap each step</span></h2>
-        <form id="task-form" class="actions">
-          <label for="task-text" class="sr">Describe a task</label>
-          <input id="task-text" type="text" placeholder='e.g. "pour me a glass of water"' autocomplete="off" />
-          <button class="btn" type="submit">Plan</button>
-        </form>
+      <section class="card" aria-labelledby="task-h" id="task-card" hidden>
+        <h2 id="task-h">Task steps <span class="muted">☁️ planned by the brain · you tap each step</span></h2>
         <div id="task-result" class="result" aria-live="polite"></div>
         <ol id="task-steps" class="steps"></ol>
         <div class="actions" id="task-actions" hidden>
           <button id="task-next" class="btn btn-primary">▶ Next step</button>
           <button id="task-abort" class="btn">✖ Abort</button>
         </div>
+      </section>
+
+      <section class="card" aria-labelledby="tools-h">
+        <h2 id="tools-h">Brain tools <span class="muted">☁️ text only</span></h2>
+        <div class="actions">
+          <button id="report-btn" class="btn">📋 Weekly therapist report</button>
+        </div>
+        <div id="report-out" hidden>
+          <label for="report-text" class="sr">Report</label>
+          <textarea id="report-text" class="report" readonly></textarea>
+          <div class="actions">
+            <button id="report-copy" class="btn btn-small">Copy</button>
+            <button id="report-save" class="btn btn-small">Download .txt</button>
+          </div>
+        </div>
+        <form id="help-form" class="actions">
+          <label for="help-text" class="sr">Describe a hardware problem</label>
+          <input id="help-text" type="text" placeholder='Troubleshoot: e.g. "my index finger doesn&apos;t close"' autocomplete="off" />
+          <button class="btn" type="submit">Help</button>
+        </form>
+        <div id="help-out" class="result" aria-live="polite"></div>
       </section>
 
       <section class="card" aria-labelledby="log-h">

@@ -5,19 +5,26 @@ import { createHand } from './ui/hand';
 import { createLog, makeBadge } from './ui/log';
 import { loadSettings, saveSettings } from './ui/settings';
 import {
-  firebaseConfigured, setInferenceMode, Mode, hasPromptApi, onDeviceAvailability, downloadOnDeviceModel, AIResult, runHybrid,
+  firebaseConfigured, setReflexMode, Mode, hasPromptApi, onDeviceAvailability, downloadOnDeviceModel,
+  AIResult, runReflex, runBrain, BrainOfflineError, InferenceMode,
 } from './firebase';
 import { startCamera, stopCamera, captureFrame, visionParts } from './ai/vision';
-import { matchLocal, voiceParts, listenOnce, speechSupported, tryEnableLocalSpeech } from './ai/voice';
-import { taskParts } from './ai/task';
-import { validateVision, validateVoice, validateTask, VisionSuggestion, VoiceSuggestion, TaskPlan } from './ai/validate';
-import { askWithSecondOpinion, Attempt } from './ai/escalate';
+import { matchLocal, reflexTextParts, listenOnce, speechSupported, tryEnableLocalSpeech } from './ai/voice';
+import { checkPrompt, taskPrompt, learnPrompt, reportPrompt, helpPrompt } from './ai/brain';
+import {
+  validateVision, validateText, validateCheck, validateTask, validateRules, validateReport, validateHelp,
+  VisionSuggestion, TaskPlan,
+} from './ai/validate';
+import {
+  addUsage, updateUsage, loadUsage, clearUsage, noteManualGrip, formatUsageLine, usageStats, lastWeek,
+  loadRules, saveRules, loadRejectedRules, deleteRule, markLearned, shouldAutoLearn,
+} from './ai/memory';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 // ---------- core objects ----------
 const settings = loadSettings();
-setInferenceMode(settings.mode);
+setReflexMode(settings.mode);
 const log = createLog($<HTMLOListElement>('log'));
 const setHand = createHand($('hand'));
 
@@ -40,70 +47,69 @@ const arm = new Arm(settings.mock ? 'mock' : settings.hardware, {
 $('transport-name').textContent = `· ${arm.transportName}`;
 setHand('OPEN');
 
-// ---------- in-flight AI requests (aborted by STOP) ----------
+// ---------- in-flight AI requests (ALL aborted by STOP, reflex and brain) ----------
 const inflight = new Set<AbortController>();
 function newRequest() {
   const c = new AbortController();
   inflight.add(c);
   return c;
 }
+const done = (c: AbortController) => inflight.delete(c);
 
-// ---------- STOP (feature 2): always visible, never goes through AI ----------
-let pending: { grip: Grip; epoch: number; el: HTMLElement } | null = null;
+// ---------- STOP: always visible, never goes through AI ----------
+let pending: { grip: Grip; epoch: number; el: HTMLElement; usageId?: string } | null = null;
 function emergencyStop(src: 'button' | 'keyboard' | 'voice-local' | 'voice-ai') {
   arm.stop(src); // 1. sent to the arm first, synchronously
-  inflight.forEach((c) => c.abort()); // 2. cancel cloud requests (incl. second opinions)
+  inflight.forEach((c) => c.abort()); // 2. cancel every pending reflex + brain request
   inflight.clear();
   clearPending('Cancelled by STOP');
+  document.querySelectorAll('.brain-card button').forEach((b) => b.remove()); // 3. no stale "Apply"
   abortTask('Aborted by STOP');
 }
-$('stop').addEventListener('pointerdown', (e) => { e.preventDefault(); emergencyStop('button'); }); // fires faster than click
-$('stop').addEventListener('click', (e) => { if (e.detail === 0) emergencyStop('button'); }); // keyboard/AT activation
+$('stop').addEventListener('pointerdown', (e) => { e.preventDefault(); emergencyStop('button'); });
+$('stop').addEventListener('click', (e) => { if (e.detail === 0) emergencyStop('button'); });
 const isTyping = () => {
   const a = document.activeElement;
   return (a instanceof HTMLInputElement && (a.type === 'text' || a.type === 'search')) || a instanceof HTMLTextAreaElement;
 };
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' || (e.code === 'Space' && !isTyping())) {
-    e.preventDefault(); // also stops Space from "clicking" a focused grip button
+    e.preventDefault();
     if (!e.repeat) emergencyStop('keyboard');
   }
 }, { capture: true });
 window.addEventListener('keyup', (e) => { if (e.code === 'Space' && !isTyping()) e.preventDefault(); }, { capture: true });
 
-// ---------- connection (feature 1) ----------
+// ---------- connection ----------
 $('connect').addEventListener('click', () => (arm.isConnected() ? arm.disconnect() : arm.connect()));
 
-// ---------- manual grips (feature 3) ----------
+// ---------- manual grips (also recorded as corrections for learning) ----------
 for (const g of GRIPS) {
   const b = document.createElement('button');
   b.className = 'btn grip';
   b.innerHTML = `<span class="emoji" aria-hidden="true">${GRIP_INFO[g].emoji}</span>${GRIP_INFO[g].label}`;
   b.title = GRIP_INFO[g].useFor;
-  b.addEventListener('click', () => arm.sendGrip(g, 'manual'));
+  b.addEventListener('click', async () => {
+    if (!(await arm.sendGrip(g, 'manual'))) return;
+    const c = noteManualGrip(g);
+    if (c) log(`Correction recorded: ${c.object ?? `"${c.phrase}"`} → ${g} (used by "Learn from my usage")`);
+  });
   $('grips').appendChild(b);
 }
 
-// ---------- shared rendering helpers ----------
+// ---------- rendering helpers ----------
 function note(text: string, cls = 'muted') {
   const p = document.createElement('p');
   p.className = cls;
   p.textContent = text;
   return p;
 }
-function setResult(el: HTMLElement, lines: string[], ai?: AIResult) {
-  el.innerHTML = '';
-  if (ai) el.appendChild(makeBadge(ai));
-  lines.forEach((l, i) => el.appendChild(note(l, i === 0 ? 'big-ish' : 'muted')));
-}
-/** One line per AI attempt: badge + answer (+ "second opinion" label). */
-function addAttempt<T>(el: HTMLElement, a: Attempt<T>, describe: (s: T) => string) {
+function line(ai: AIResult | null, text: string, cls = 'attempt') {
   const p = document.createElement('p');
-  p.className = 'attempt';
-  p.appendChild(makeBadge(a.ai));
-  const label = a.secondOpinion ? 'Second opinion: ' : '';
-  p.append(typeof a.suggestion === 'string' ? `${label}⚠ invalid response (${a.suggestion})` : `${label}${describe(a.suggestion)}`);
-  el.appendChild(p);
+  p.className = cls;
+  if (ai) p.appendChild(makeBadge(ai));
+  p.append(ai ? ` ${text}` : text);
+  return p;
 }
 function aiUnavailableMsg() {
   return firebaseConfigured ? null : 'AI disabled: add your Firebase config to .env (see README). Manual grips and STOP still work.';
@@ -112,27 +118,54 @@ function errText(e: unknown) {
   const m = (e as Error)?.message || String(e);
   return m.length > 220 ? m.slice(0, 220) + '…' : m;
 }
+const isAbort = (e: unknown) => (e as Error)?.name === 'AbortError' || /abort/i.test((e as Error)?.message ?? '');
 
-// ---------- safety gate for validated suggestions ----------
+// ---------- brain online/offline indicator ----------
+function setBrainStatus(online: boolean) {
+  const p = $('brain-status');
+  if (!firebaseConfigured) { p.textContent = '☁️ Brain: not configured'; p.className = 'pill pill-brain-off'; return; }
+  p.textContent = online ? '☁️ Brain online' : '☁️ Brain offline · reflexes still working';
+  p.className = `pill ${online ? 'pill-brain-on' : 'pill-brain-off'}`;
+}
+setBrainStatus(navigator.onLine);
+window.addEventListener('offline', () => setBrainStatus(false));
+window.addEventListener('online', () => { setBrainStatus(true); void maybeAutoLearn(); });
+
+/** Wraps every brain call: offline / aborted / failed never break the reflexes. */
+async function brain(
+  job: Parameters<typeof runBrain>[0], prompt: string, epoch: number, onOffline: () => void,
+): Promise<{ ai: AIResult } | null> {
+  const ctl = newRequest();
+  try {
+    const ai = await runBrain(job, prompt, ctl.signal);
+    setBrainStatus(true);
+    if (epoch !== arm.stopEpoch) return null; // STOP happened: discard
+    return { ai };
+  } catch (e) {
+    if (e instanceof BrainOfflineError) { setBrainStatus(false); onOffline(); return null; }
+    if (isAbort(e) || epoch !== arm.stopEpoch) return null;
+    throw e;
+  } finally {
+    done(ctl);
+  }
+}
+const OFFLINE = 'Brain offline, reflexes still working.';
+
+// ---------- safety gate (reflex grips) ----------
 function clearPending(reason?: string) {
   if (!pending) return;
   pending.el.querySelector('.confirm')?.remove();
   if (reason) pending.el.append(note(reason));
+  if (pending.usageId && reason) updateUsage(pending.usageId, { how: 'rejected' });
   pending = null;
 }
 
-/**
- * Act on a VALIDATED grip. Auto-move only if confidence >= threshold AND no STOP since the request
- * started (epoch). Otherwise ask the user to confirm.
- */
-async function actOnSuggestion(el: HTMLElement, grip: Grip, confidence: number, epoch: number, source: 'camera-ai' | 'voice-ai') {
+/** Auto-move only if validated, confidence >= threshold and no STOP since the request started. Else confirm. */
+async function actOnSuggestion(el: HTMLElement, grip: Grip, confidence: number, epoch: number, source: 'camera-ai' | 'voice-ai', usageId?: string) {
   clearPending();
-  if (epoch !== arm.stopEpoch) {
-    el.append(note('STOP was pressed while the AI was thinking. Not moving.', 'warn'));
-    return;
-  }
+  if (epoch !== arm.stopEpoch) { el.append(note('STOP was pressed while the AI was thinking. Not moving.', 'warn')); return; }
   if (confidence >= settings.threshold && arm.isConnected()) {
-    await arm.sendGrip(grip, source, epoch);
+    if (await arm.sendGrip(grip, source, epoch) && usageId) updateUsage(usageId, { finalGrip: grip, how: 'auto' });
     return;
   }
   const why = !arm.isConnected() ? 'Arm not connected.' : `Confidence ${confidence.toFixed(2)} < ${settings.threshold.toFixed(2)}.`;
@@ -143,39 +176,21 @@ async function actOnSuggestion(el: HTMLElement, grip: Grip, confidence: number, 
   const no = Object.assign(document.createElement('button'), { className: 'btn', textContent: '✖ Cancel' });
   box.append(yes, no);
   el.append(box);
-  pending = { grip, epoch, el };
+  pending = { grip, epoch, el, usageId };
   yes.addEventListener('click', async () => {
     const p = pending;
-    clearPending();
-    if (p) await arm.sendGrip(p.grip, 'confirm', p.epoch); // still refused if STOP happened meanwhile
+    pending = null;
+    box.remove();
+    if (p && (await arm.sendGrip(p.grip, 'confirm', p.epoch)) && p.usageId) updateUsage(p.usageId, { finalGrip: p.grip, how: 'confirmed' });
   });
   no.addEventListener('click', () => clearPending('Cancelled.'));
 }
 
-/** Common options for askWithSecondOpinion, wired to STOP + settings + live UI. */
-function askOptions<T extends { confidence: number }>(el: HTMLElement, epoch: number, ctl: AbortController, describe: (s: T) => string, logPrefix: string) {
-  return {
-    threshold: settings.threshold,
-    askCloudWhenUnsure: settings.askCloudWhenUnsure,
-    signal: ctl.signal,
-    stillValid: () => epoch === arm.stopEpoch,
-    onAttempt: (a: Attempt<T>) => {
-      el.querySelector('.thinking')?.remove();
-      addAttempt(el, a, describe);
-      const text = typeof a.suggestion === 'string' ? `invalid response (${a.suggestion})` : describe(a.suggestion);
-      log(`${logPrefix}${a.secondOpinion ? ' (cloud 2nd opinion)' : ''}: ${text}`, typeof a.suggestion === 'string' ? 'warn' : 'info', a.ai);
-      if (epoch === arm.stopEpoch && typeof a.suggestion !== 'string' && !a.secondOpinion
-          && a.suggestion.confidence < settings.threshold && settings.askCloudWhenUnsure && a.ai.source === 'on_device'
-          && settings.mode !== 'only_on_device' && !("command" in a.suggestion && a.suggestion.command === 'STOP')) {
-        el.appendChild(note('On-device model is unsure. Asking the cloud for a second opinion…', 'muted thinking'));
-      }
-    },
-  };
-}
-
-// ---------- camera → AI (feature 4) ----------
+// ---------- A + B: eyes (local) → brain (cloud, text only, in parallel) ----------
 const video = $<HTMLVideoElement>('video');
 let camOn = false;
+let lastSeen: { object: string; description: string; t: number } | null = null;
+
 $('cam-toggle').addEventListener('click', async () => {
   try {
     if (camOn) { stopCamera(video); camOn = false; }
@@ -187,80 +202,141 @@ $('cam-toggle').addEventListener('click', async () => {
   ($('grab') as HTMLButtonElement).disabled = !camOn;
 });
 
-const describeVision = (s: VisionSuggestion) => `${s.object} → ${GRIP_INFO[s.grip].emoji} ${s.grip} (${s.confidence.toFixed(2)}) · ${s.reason}`;
+const CLOUD_IMAGE_NOTICE = '☁️ On this device the camera image is processed in the cloud (no on-device Gemini Nano for images here). The brain still only ever receives text.';
+async function refreshCamPrivacy() {
+  const p = $('cam-privacy');
+  const cloudMode = settings.mode === InferenceMode.ONLY_IN_CLOUD || settings.mode === InferenceMode.PREFER_IN_CLOUD;
+  const imageLocal = hasPromptApi() && (await onDeviceAvailability()).image === 'available';
+  p.textContent = CLOUD_IMAGE_NOTICE;
+  p.hidden = !cloudMode && imageLocal;
+}
 
 let grabbing = false;
 $('grab').addEventListener('click', async () => {
   const el = $('cam-result');
   const off = aiUnavailableMsg();
-  if (off) return setResult(el, [off]);
+  if (off) { el.replaceChildren(note(off)); return; }
   if (grabbing) return;
   grabbing = true;
   ($('grab') as HTMLButtonElement).disabled = true;
   const epoch = arm.stopEpoch; // captured BEFORE any AI call
   const ctl = newRequest();
-  el.innerHTML = '';
-  el.appendChild(note('Thinking…', 'muted thinking'));
+  el.replaceChildren(note('⚡ Reflex looking…', 'muted thinking'));
   try {
     const frame = captureFrame(video, $<HTMLCanvasElement>('canvas'));
-    const r = await askWithSecondOpinion('vision', visionParts(frame), validateVision,
-      askOptions(el, epoch, ctl, describeVision, 'Camera'));
-    el.querySelector('.thinking')?.remove();
-    if (r.cancelled) { el.append(note('STOP pressed: AI request cancelled. Arm NOT moved.', 'warn')); return; }
-    if (r.secondOpinionError) el.append(note(`Cloud second opinion failed (${errText(r.secondOpinionError)}). Using the on-device answer.`, 'warn'));
-    if (!r.final) { el.append(note('No valid answer. Arm NOT moved.', 'warn')); return; }
-    if (r.attempts.length > 1) el.append(note(`Using: ${r.final.grip} (${r.final.confidence.toFixed(2)})`, 'big-ish'));
-    await actOnSuggestion(el, r.final.grip, r.final.confidence, epoch, 'camera-ai');
+    const ai = await runReflex('vision', visionParts(frame, loadRules()), ctl.signal);
+    if (epoch !== arm.stopEpoch) { el.replaceChildren(note('STOP pressed: request cancelled. Arm NOT moved.', 'warn')); return; }
+    const s = validateVision(ai.text);
+    el.replaceChildren();
+    if (ai.source === 'in_cloud') { el.append(note(CLOUD_IMAGE_NOTICE, 'notice')); $('cam-privacy').hidden = false; }
+    if (typeof s === 'string') {
+      el.append(line(ai, `⚠ Invalid response (${s}). Arm NOT moved.`));
+      log(`Camera reflex invalid response: ${s}`, 'warn', ai);
+      return;
+    }
+    el.append(line(ai, `${s.object} → ${GRIP_INFO[s.grip].emoji} ${s.grip} (${s.confidence.toFixed(2)}) · ${s.reason}`));
+    if (s.description) el.append(note(`Seen: ${s.description}`));
+    log(`Camera: ${s.object} → ${s.grip} (${s.confidence.toFixed(2)})`, 'info', ai);
+    lastSeen = { object: s.object, description: s.description, t: Date.now() };
+    const usage = addUsage({ source: 'camera', object: s.object, description: s.description, localGrip: s.grip, localConfidence: s.confidence });
+    // ACT NOW (reflex) and REFINE IN PARALLEL (brain). Neither waits for the other.
+    void actOnSuggestion(el, s.grip, s.confidence, epoch, 'camera-ai', usage.id);
+    void brainCheck(el, s, epoch, usage.id);
   } catch (e) {
-    el.querySelector('.thinking')?.remove();
-    el.append(note(`AI error: ${errText(e)}. Arm NOT moved.`, 'warn'));
-    log(`Camera AI error: ${errText(e)}`, 'error');
+    if (epoch !== arm.stopEpoch || isAbort(e)) { el.replaceChildren(note('STOP pressed: request cancelled. Arm NOT moved.', 'warn')); return; }
+    el.replaceChildren(note(`Reflex error: ${errText(e)}. Arm NOT moved.`, 'warn'));
+    log(`Camera reflex error: ${errText(e)}`, 'error');
   } finally {
-    inflight.delete(ctl);
+    done(ctl);
     grabbing = false;
     ($('grab') as HTMLButtonElement).disabled = !camOn;
   }
 });
 
-// ---------- voice / text (feature 5) ----------
-const describeVoice = (s: VoiceSuggestion) => `${s.command} (${s.confidence.toFixed(2)}) · ${s.reason}`;
+/** B. Brain double-checks the reflex's grip from the TEXT description. Never moves the arm by itself. */
+async function brainCheck(el: HTMLElement, s: VisionSuggestion, epoch: number, usageId: string) {
+  const card = document.createElement('div');
+  card.className = 'brain-card';
+  card.append(note('☁️ Brain is double-checking (text description only)…'));
+  el.append(card);
+  try {
+    const r = await brain('check', checkPrompt(s.object, s.description, s.grip, loadRules()), epoch,
+      () => card.replaceChildren(note(OFFLINE)));
+    if (!r) { if (epoch !== arm.stopEpoch) card.replaceChildren(note('Brain check cancelled by STOP.')); return; }
+    const c = validateCheck(r.ai.text, s.grip);
+    if (typeof c === 'string') {
+      card.replaceChildren(line(r.ai, `⚠ Invalid brain response (${c}). Ignored.`));
+      log(`Brain check invalid: ${c}`, 'warn', r.ai);
+      return;
+    }
+    updateUsage(usageId, { brainGrip: c.betterGrip, brainAdvice: c.advice || undefined });
+    if (!c.betterGrip) {
+      card.replaceChildren(line(r.ai, c.advice ? `Brain: ${s.grip} is fine. ${c.advice}` : `Brain agrees: ${s.grip}.`));
+      log(`Brain agrees with ${s.grip}${c.advice ? `: ${c.advice}` : ''}`, 'info', r.ai);
+      return;
+    }
+    const better = c.betterGrip;
+    card.replaceChildren(line(r.ai, `Brain: use ${GRIP_INFO[better].emoji} ${better}${c.advice ? `: ${c.advice}` : ''}`));
+    log(`Brain suggests ${better} instead of ${s.grip}${c.advice ? `: ${c.advice}` : ''}`, 'info', r.ai);
+    const apply = Object.assign(document.createElement('button'), { className: 'btn btn-primary', textContent: `Apply ${better}` });
+    const dismiss = Object.assign(document.createElement('button'), { className: 'btn', textContent: 'Keep ' + s.grip });
+    card.append(apply, dismiss);
+    apply.addEventListener('click', async () => {
+      apply.remove(); dismiss.remove();
+      // Explicit user tap; still refused if STOP happened since the camera request started.
+      if (await arm.sendGrip(better, 'confirm', epoch)) updateUsage(usageId, { finalGrip: better, how: 'brain' });
+    });
+    dismiss.addEventListener('click', () => { apply.remove(); dismiss.remove(); });
+  } catch (e) {
+    card.replaceChildren(note(`Brain error: ${errText(e)}. Reflexes unaffected.`));
+    log(`Brain check error: ${errText(e)}`, 'warn');
+  }
+}
 
+// ---------- C: voice/text → local reflex classifies "command vs task" ----------
 async function handleCommand(text: string, spoken: boolean) {
   const el = $('voice-result');
   text = text.trim();
   if (!text) return;
+  const src = spoken ? 'voice' : 'text';
   const local = matchLocal(text);
   if (local) {
-    setResult(el, [`"${text}" → ${local}`, 'Matched locally (no AI).']);
+    el.replaceChildren(note(`"${text}" → ${local}`, 'big-ish'), note('Matched locally (no AI).'));
     if (local === 'STOP') emergencyStop('voice-local');
     else await arm.sendGrip(local, 'voice-local');
     return;
   }
   const off = aiUnavailableMsg();
-  if (off) return setResult(el, [`"${text}"`, off]);
+  if (off) { el.replaceChildren(note(`"${text}"`, 'big-ish'), note(off)); return; }
   const epoch = arm.stopEpoch;
   const ctl = newRequest();
-  setResult(el, [`"${text}"`]);
-  el.appendChild(note('Thinking…', 'muted thinking'));
+  el.replaceChildren(note(`"${text}"`, 'big-ish'), note('⚡ Reflex thinking…', 'muted thinking'));
   try {
-    const r = await askWithSecondOpinion('text', voiceParts(text), validateVoice, {
-      ...askOptions(el, epoch, ctl, describeVoice, `${spoken ? 'Voice' : 'Text'} "${text}"`),
-      skipSecondOpinion: (s: VoiceSuggestion) => s.command === 'STOP',
-    });
+    const ai = await runReflex('text', reflexTextParts(text, loadRules()), ctl.signal);
     el.querySelector('.thinking')?.remove();
-    if (r.cancelled) { el.append(note('STOP pressed: AI request cancelled. Arm NOT moved.', 'warn')); return; }
-    if (r.secondOpinionError) el.append(note(`Cloud second opinion failed (${errText(r.secondOpinionError)}). Using the on-device answer.`, 'warn'));
-    const s = r.final;
-    if (!s) { el.append(note('No valid answer. Arm NOT moved.', 'warn')); return; }
-    if (s.command === 'STOP') emergencyStop('voice-ai'); // stopping is always allowed
-    else if (s.command === 'NONE') el.append(note('Not a hand command. Nothing sent.'));
-    else if (isGrip(s.command)) await actOnSuggestion(el, s.command, s.confidence, epoch, 'voice-ai');
+    if (epoch !== arm.stopEpoch) { el.append(note('STOP pressed: request cancelled. Arm NOT moved.', 'warn')); return; }
+    const s = validateText(ai.text);
+    if (typeof s === 'string') {
+      el.append(line(ai, `⚠ Invalid response (${s}). Arm NOT moved.`));
+      log(`${src} reflex invalid: ${s}`, 'warn', ai);
+      return;
+    }
+    el.append(line(ai, `${s.kind === 'TASK' ? 'Task → asking the brain to plan' : s.command} (${s.confidence.toFixed(2)}) · ${s.reason}`));
+    log(`${spoken ? 'Voice' : 'Text'} "${text}" → ${s.kind === 'TASK' ? 'TASK' : s.command}`, 'info', ai);
+    if (s.kind === 'TASK') return void planTask(text, epoch);
+    if (s.command === 'STOP') return emergencyStop('voice-ai');
+    if (s.command === 'NONE') { el.append(note('Not a hand command. Nothing sent.')); return; }
+    if (isGrip(s.command)) {
+      const usage = addUsage({ source: src, phrase: text, localGrip: s.command, localConfidence: s.confidence });
+      await actOnSuggestion(el, s.command, s.confidence, epoch, 'voice-ai', usage.id);
+    }
   } catch (e) {
     el.querySelector('.thinking')?.remove();
-    el.append(note(`AI error: ${errText(e)}. Arm NOT moved.`, 'warn'));
-    log(`Voice AI error: ${errText(e)}`, 'error');
+    if (epoch !== arm.stopEpoch || isAbort(e)) { el.append(note('STOP pressed: request cancelled. Arm NOT moved.', 'warn')); return; }
+    el.append(note(`Reflex error: ${errText(e)}. Arm NOT moved.`, 'warn'));
+    log(`${src} reflex error: ${errText(e)}`, 'error');
   } finally {
-    inflight.delete(ctl);
+    done(ctl);
   }
 }
 
@@ -286,7 +362,7 @@ $('text-form').addEventListener('submit', (e) => {
   input.value = '';
 });
 
-// ---------- task assistant (cloud only; user taps each step) ----------
+// ---------- C: brain plans tasks, user taps each step ----------
 let task: { plan: TaskPlan; next: number; epoch: number } | null = null;
 
 function renderTask() {
@@ -296,14 +372,14 @@ function renderTask() {
   if (!task) return;
   task.plan.steps.forEach((st, i) => {
     const li = document.createElement('li');
-    li.textContent = `${GRIP_INFO[st.grip].emoji} ${st.grip}: ${st.description}`;
+    li.textContent = `${GRIP_INFO[st.grip].emoji} ${st.grip}: ${st.instruction}`;
     if (i < task!.next) li.className = 'done';
     if (i === task!.next) li.className = 'current';
     ol.appendChild(li);
   });
-  const done = task.next >= task.plan.steps.length;
-  ($('task-next') as HTMLButtonElement).disabled = done;
-  $('task-next').textContent = done ? '✔ Done' : `▶ Step ${task.next + 1}: ${task.plan.steps[task.next].grip}`;
+  const finished = task.next >= task.plan.steps.length;
+  ($('task-next') as HTMLButtonElement).disabled = finished;
+  $('task-next').textContent = finished ? '✔ Done' : `▶ Step ${task.next + 1}: ${task.plan.steps[task.next].grip}`;
 }
 function abortTask(reason: string) {
   if (!task) return;
@@ -312,78 +388,179 @@ function abortTask(reason: string) {
   $('task-result').append(note(reason, 'warn'));
 }
 
-$('task-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const input = $<HTMLInputElement>('task-text');
-  const text = input.value.trim();
+async function planTask(request: string, epoch: number) {
   const el = $('task-result');
-  if (!text) return;
-  const off = aiUnavailableMsg();
-  if (off) return setResult(el, [off]);
+  $('task-card').hidden = false;
   task = null;
   renderTask();
-  const epoch = arm.stopEpoch;
-  const ctl = newRequest();
-  setResult(el, [`"${text}"`, 'Planning in the cloud…']);
+  const seen = lastSeen && Date.now() - lastSeen.t < 10 * 60_000 ? `${lastSeen.object}: ${lastSeen.description}` : null;
+  el.replaceChildren(note(`"${request}"`, 'big-ish'), note(`☁️ Brain planning…${seen ? ` (using what the camera saw: ${seen})` : ''}`));
   try {
-    const ai = await runHybrid('task', taskParts(text), { cloudOnly: true, signal: ctl.signal });
-    if (epoch !== arm.stopEpoch) return setResult(el, ['STOP pressed: plan discarded.'], ai);
-    const plan = validateTask(ai.text);
+    const r = await brain('task', taskPrompt(request, seen, loadRules()), epoch,
+      () => el.replaceChildren(note(`"${request}"`, 'big-ish'), note(`${OFFLINE} Tasks need the brain; single grips still work.`, 'warn')));
+    if (!r) { if (epoch !== arm.stopEpoch) el.append(note('Planning cancelled by STOP.', 'warn')); return; }
+    const plan = validateTask(r.ai.text);
     if (typeof plan === 'string') {
-      setResult(el, [`⚠ Invalid plan: ${plan}`, 'Nothing will run.'], ai);
-      log(`Task plan invalid: ${plan}`, 'warn', ai);
+      el.replaceChildren(line(r.ai, `⚠ Invalid plan (${plan}). Nothing will run.`));
+      log(`Task plan invalid: ${plan}`, 'warn', r.ai);
       return;
     }
-    setResult(el, [plan.goal, `${plan.steps.length} steps. Tap "Next" to run each one. STOP aborts.`], ai);
-    log(`Task planned: ${plan.goal} (${plan.steps.length} steps)`, 'info', ai);
+    el.replaceChildren(line(r.ai, plan.goal), note(`${plan.steps.length} steps. Tap "Next" to run each one. STOP aborts.`));
+    log(`Task planned: ${plan.goal} (${plan.steps.length} steps)`, 'info', r.ai);
     task = { plan, next: 0, epoch };
     renderTask();
-    input.value = '';
-  } catch (err) {
-    if (epoch !== arm.stopEpoch) return setResult(el, ['STOP pressed: planning cancelled.']);
-    setResult(el, [`Planning failed: ${errText(err)}`, 'The task assistant needs internet (cloud model).']);
-    log(`Task planning error: ${errText(err)}`, 'error');
-  } finally {
-    inflight.delete(ctl);
+  } catch (e) {
+    el.append(note(`Planning failed: ${errText(e)}`, 'warn'));
+    log(`Task planning error: ${errText(e)}`, 'error');
   }
-});
+}
 
 $('task-next').addEventListener('click', async () => {
   if (!task || task.next >= task.plan.steps.length) return;
   const t = task;
-  const step = t.plan.steps[t.next];
-  // Explicit user tap per step; refused if STOP happened since the plan was made.
-  if (await arm.sendGrip(step.grip, 'task', t.epoch)) {
+  // Explicit user tap per step; refused if STOP happened since the plan was requested.
+  if (await arm.sendGrip(t.plan.steps[t.next].grip, 'task', t.epoch)) {
     if (task === t) { t.next++; renderTask(); }
   }
 });
 $('task-abort').addEventListener('click', () => abortTask('Task aborted.'));
 
-// ---------- settings (feature 7) ----------
+// ---------- D: cloud teaches local (personal rules) ----------
+function renderRules() {
+  const rules = loadRules();
+  const ul = $<HTMLUListElement>('rules');
+  ul.innerHTML = '';
+  for (const r of rules) {
+    const li = document.createElement('li');
+    const del = Object.assign(document.createElement('button'), { className: 'btn btn-small', textContent: 'Delete' });
+    del.setAttribute('aria-label', `Delete rule: ${r}`);
+    del.addEventListener('click', () => { deleteRule(r); renderRules(); log(`Rule deleted: ${r}`); });
+    li.append(r, del);
+    ul.appendChild(li);
+  }
+  const msg = rules.length ? `Local AI improved by the cloud: ${rules.length} personal rule${rules.length === 1 ? '' : 's'}` : 'No personal rules yet.';
+  $('rules-status').textContent = `${msg} · usage log: ${loadUsage().length} entries`;
+  $('rules-summary').textContent = rules.length ? `🧠 ${msg}` : '';
+}
+
+let learning = false;
+async function learn(auto: boolean) {
+  const out = $('learn-result');
+  if (learning) return;
+  const entries = loadUsage();
+  if (!entries.length) { out.textContent = 'No usage yet: grab some objects first.'; return; }
+  const off = aiUnavailableMsg();
+  if (off) { out.textContent = off; return; }
+  learning = true;
+  out.textContent = `☁️ Brain learning from ${entries.length} log entries (text only)…`;
+  try {
+    const rejected = loadRejectedRules();
+    const lines = entries.slice(-100).map(formatUsageLine);
+    const r = await brain('learn', learnPrompt(lines, loadRules(), rejected), arm.stopEpoch, () => (out.textContent = OFFLINE));
+    if (!r) return;
+    const rules = validateRules(r.ai.text, rejected);
+    if (typeof rules === 'string') { out.textContent = `Invalid brain response (${rules}). Rules unchanged.`; return; }
+    const before = loadRules();
+    saveRules(rules);
+    markLearned(entries.length);
+    renderRules();
+    const added = rules.filter((x) => !before.includes(x)).length;
+    out.textContent = `${auto ? 'Daily auto-learn: ' : ''}${rules.length} rules (${added} new).`;
+    log(`${auto ? 'Auto-learn' : 'Learn'}: ${rules.length} personal rules (${added} new)`, 'info', r.ai);
+  } catch (e) {
+    out.textContent = `Learning failed: ${errText(e)}`;
+  } finally {
+    learning = false;
+  }
+}
+async function maybeAutoLearn() {
+  if (firebaseConfigured && navigator.onLine && shouldAutoLearn()) await learn(true);
+}
+$('learn').addEventListener('click', () => void learn(false));
+$('clear-usage').addEventListener('click', () => { clearUsage(); renderRules(); log('Usage log cleared'); });
+
+// ---------- E: brain tools (therapist report, troubleshooting) ----------
+$('report-btn').addEventListener('click', async () => {
+  const box = $('report-out');
+  const ta = $<HTMLTextAreaElement>('report-text');
+  const off = aiUnavailableMsg();
+  box.hidden = false;
+  if (off) { ta.value = off; return; }
+  const week = lastWeek(loadUsage());
+  if (!week.length) { ta.value = 'No usage in the last 7 days.'; return; }
+  const stats = usageStats(week);
+  ta.value = '☁️ Brain writing the report…';
+  try {
+    const r = await brain('report', reportPrompt(stats, week.map(formatUsageLine)), arm.stopEpoch, () => (ta.value = OFFLINE));
+    if (!r) return;
+    const grips = Object.entries(stats.byFinalGrip).filter(([, n]) => n).map(([g, n]) => `${g} ${n}`).join(', ');
+    ta.value = `GripSense weekly report (${new Date().toLocaleDateString()})\n\n${validateReport(r.ai.text)}\n\n` +
+      `--- Data (computed on the device) ---\nActions: ${stats.total}\nGrips: ${grips || 'none'}\n` +
+      `User corrections: ${stats.corrections}\nBrain suggestions applied: ${stats.brainApplied}\nRejected suggestions: ${stats.rejected}\n` +
+      `Top objects: ${stats.topObjects.map(([o, n]) => `${o} (${n})`).join(', ') || 'none'}\n`;
+    log('Weekly report written', 'info', r.ai);
+  } catch (e) {
+    ta.value = `Report failed: ${errText(e)}`;
+  }
+});
+$('report-copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($<HTMLTextAreaElement>('report-text').value); log('Report copied'); }
+  catch { log('Copy failed: select the text and copy manually', 'warn'); }
+});
+$('report-save').addEventListener('click', () => {
+  const blob = new Blob([$<HTMLTextAreaElement>('report-text').value], { type: 'text/plain' });
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `gripsense-report-${new Date().toISOString().slice(0, 10)}.txt` });
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+$('help-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const input = $<HTMLInputElement>('help-text');
+  const out = $('help-out');
+  const problem = input.value.trim();
+  if (!problem) return;
+  const off = aiUnavailableMsg();
+  if (off) { out.replaceChildren(note(off)); return; }
+  out.replaceChildren(note('☁️ Brain reading WIRING.md…'));
+  try {
+    const r = await brain('help', helpPrompt(problem), arm.stopEpoch, () => out.replaceChildren(note(OFFLINE)));
+    if (!r) return;
+    const h = validateHelp(r.ai.text);
+    if (typeof h === 'string') { out.replaceChildren(line(r.ai, `⚠ Invalid response (${h})`)); return; }
+    const ol = document.createElement('ol');
+    h.steps.forEach((s) => ol.appendChild(Object.assign(document.createElement('li'), { textContent: s })));
+    out.replaceChildren(line(r.ai, `"${problem}"`), ol);
+    if (h.safety) out.append(note(`⚠ ${h.safety}`, 'warn'));
+  } catch (err) {
+    out.replaceChildren(note(`Help failed: ${errText(err)}`));
+  }
+});
+
+// ---------- settings ----------
 const modeSel = $<HTMLSelectElement>('mode');
 const mockBox = $<HTMLInputElement>('mock');
 const hwSel = $<HTMLSelectElement>('hardware');
 const thr = $<HTMLInputElement>('threshold');
-const askCloud = $<HTMLInputElement>('ask-cloud');
 modeSel.value = settings.mode;
 mockBox.checked = settings.mock;
 hwSel.value = settings.hardware;
 hwSel.disabled = settings.mock;
 thr.value = String(settings.threshold);
-askCloud.checked = settings.askCloudWhenUnsure;
 $('threshold-out').textContent = settings.threshold.toFixed(2);
 
 $('settings-toggle').addEventListener('click', () => {
   const s = $('settings');
   s.hidden = !s.hidden;
   $('settings-toggle').setAttribute('aria-expanded', String(!s.hidden));
-  if (!s.hidden) void refreshNano();
+  if (!s.hidden) { void refreshNano(); renderRules(); }
 });
 modeSel.addEventListener('change', () => {
   settings.mode = modeSel.value as Mode;
-  setInferenceMode(settings.mode);
+  setReflexMode(settings.mode);
   saveSettings(settings);
-  log(`Inference mode: ${settings.mode}`);
+  void refreshCamPrivacy();
+  log(`Reflex inference mode: ${settings.mode}`);
 });
 async function applyTransport() {
   hwSel.disabled = settings.mock;
@@ -399,16 +576,11 @@ thr.addEventListener('input', () => {
   $('threshold-out').textContent = settings.threshold.toFixed(2);
   saveSettings(settings);
 });
-askCloud.addEventListener('change', () => {
-  settings.askCloudWhenUnsure = askCloud.checked;
-  saveSettings(settings);
-  log(`Ask cloud when unsure: ${askCloud.checked ? 'on' : 'off'}`);
-});
 
 async function refreshNano() {
   const st = $('nano-status');
   if (!hasPromptApi()) {
-    st.textContent = 'not available in this browser (e.g. Android Chrome): cloud will be used.';
+    st.textContent = 'not available in this browser (e.g. Android Chrome): reflexes run in the cloud on this device.';
     return;
   }
   const a = await onDeviceAvailability();
@@ -427,6 +599,7 @@ async function refreshNano() {
     }
     dl.disabled = false;
     void refreshNano();
+    void refreshCamPrivacy();
   };
 }
 
@@ -438,5 +611,8 @@ async function refreshNano() {
       : 'Chrome speech (needs internet; text box works offline)';
 })();
 
+renderRules();
+void refreshCamPrivacy();
+setTimeout(() => void maybeAutoLearn(), 3000);
 if (!firebaseConfigured) log('Firebase not configured: AI features disabled until .env is filled in.', 'warn');
 log(`Ready. ${arm.isMock ? 'Mock arm mode.' : 'Real arm mode.'} Press "Connect arm".`);

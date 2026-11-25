@@ -6,7 +6,6 @@ export interface Settings {
   mock: boolean;
   hardware: 'serial' | 'ble';
   threshold: number;
-  askCloudWhenUnsure: boolean;
 }
 
 const KEY = 'gripsense.settings.v1';
@@ -15,7 +14,6 @@ const DEFAULTS: Settings = {
   mock: true, // safe default: first run never talks to real hardware
   hardware: 'serial',
   threshold: AI.defaultConfidenceThreshold,
-  askCloudWhenUnsure: true,
 };
 
 export function loadSettings(): Settings {

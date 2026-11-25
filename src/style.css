@@ -106,3 +106,14 @@ video { width: 100%; max-height: 50vh; background: #000; border-radius: 12px; ob
 .steps li.current { background: #10283a; outline: 2px solid var(--accent); font-weight: 700; }
 .attempt { margin: 6px 0; }
 .attempt .badge { margin-right: 6px; }
+
+/* Brain (cloud) */
+.badge-brain { background: #241536; color: #d7b8ff; border: 1px solid #d7b8ff; }
+.brain-card { margin-top: 10px; padding: 12px; border-radius: 12px; border: 2px solid #8f5cd6; background: #1a1226; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.brain-card p { margin: 0; flex-basis: 100%; }
+.notice { margin: 8px 0; padding: 8px 12px; border-radius: 10px; background: #0f2433; color: #8fd3ff; border: 1px solid #2b5a7a; font-size: 0.92rem; }
+.pill-brain-on { background: #241536; color: #d7b8ff; }
+.pill-brain-off { background: #2a2a2a; color: #bbb; }
+.rules { list-style: none; padding: 0; margin: 6px 0; }
+.rules li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.report { width: 100%; min-height: 180px; background: #0f141b; color: var(--text); border: 2px solid var(--line); border-radius: 10px; padding: 10px; font: inherit; }

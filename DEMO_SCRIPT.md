@@ -1,48 +1,48 @@
 # GripSense: demo video script (target 2:50, hard limit 3:00)
 
+**Theme:** *"The reflexes run locally; the brain lives in the cloud and teaches the reflexes."*
+
 **Before recording**
-- Arm calibrated (`CALIBRATED = true`), powered, HC-05 paired with **both** the laptop and the Android phone. The HC-05 accepts **one connection at a time**: disconnect the laptop before connecting the phone.
-- Laptop Chrome with Gemini Nano ready (⚙️ Settings shows `text: available`). Android Chrome open on `https://<project-id>.web.app`.
-- On the table: a **pen**, a **water bottle**, and one **odd object** the on-device model is likely to be unsure about (e.g. a cable tangle, a crumpled bag, an unusual tool). Test it beforehand: you need one that gives a ⚡ confidence below 0.6.
-- A second camera (or phone on a tripod) filming the arm; screen recording on the laptop; a phone screen recording on Android.
-- Settings: `PREFER_ON_DEVICE`, *Ask cloud when unsure* **on**, Mock arm **off**.
-- Record a backup take in **Mock arm** mode in case the hardware misbehaves.
+- Arm calibrated (`CALIBRATED = true`), powered, and the HC-05 paired with **both** the laptop and the Android phone. The HC-05 accepts **one connection at a time**: disconnect the laptop before connecting the phone.
+- Laptop Chrome with Gemini Nano ready (⚙️ Settings: `text: available`). Android Chrome open on `https://<project-id>.web.app`.
+- On the table: a **pen**, a **full water bottle**, a **glass**.
+- **Prepare the learning scene:** in ⚙️ Settings, *Clear usage log*, and delete any rules. Then, off camera, do this **3 times**: Grab the pen → if the reflex picks PINCH, tap **Tripod** manually within 30 s (each one is logged as a *correction*). Check that the reflex really picks something other than TRIPOD for your pen; if it already picks TRIPOD, use another object/grip pair.
+- Settings: reflex mode `PREFER_ON_DEVICE`, Mock arm **off**. Screen recording on both devices + a second camera on the arm.
+- Record a backup take in **Mock arm** mode.
 
 ---
 
-### 0:00–0:20 · The problem
-**On screen:** the 3D-printed InMoov hand; someone switching grip by pressing a button with their other hand.
-> "3D-printed prosthetic hands can do several grips, but switching is slow and often needs your *other* hand. GripSense lets the hand choose the grip, from a camera or your voice, with Gemini running on your device when it can and in the cloud when it should."
+### 0:00–0:15 · Hook
+**On screen:** the InMoov hand, then the app.
+> "This hand has two kinds of AI. Its reflexes run right here on the device: fast and private. Its brain lives in the cloud: it plans, double-checks, and teaches the reflexes to get better."
 
-### 0:20–0:40 · Connect + manual grips (laptop)
-**On screen:** Connect arm → pick HC-05 → green "Connected". Tap **Power**, then **Open**: the real hand and the on-screen hand move together.
-> "It connects over Bluetooth right from Chrome. No app install. Manual grips and STOP never need AI."
+### 0:15–0:50 · 1. Reflex acts now, brain refines in parallel
+**On screen:** Connect arm → green. Camera → **water bottle** → **Grab**.
+- Immediately: `⚡ Reflex (local) · ~xxx ms` *bottle → PINCH or POWER*; the hand moves **right away**. Under it: "Seen: tall plastic bottle, full, ~1 kg".
+- A moment later the purple card: `☁️ Brain (cloud) · ~xxx ms` *"Brain: use ✊ POWER: heavy when full, support the base"* with **Apply**. Tap **Apply** and the hand switches. (If the brain agrees instead, the card says *"Brain agrees: POWER. Heavy when full…"*. That's fine too.)
+> "The reflex decides in milliseconds, and the image never leaves this laptop. Only a text description goes to the brain, which takes a deeper look while the hand is already moving. The brain can suggest, but it never moves the arm by itself. I tap Apply."
 
-### 0:40–1:05 · Camera on the laptop: ⚡ on-device
-**On screen:** Start camera → **pen** → Grab: `pen → 👌 TRIPOD 0.9`, badge **⚡ On-device · ~xxx ms**. The hand forms a tripod. Then **bottle** → POWER ⚡.
-> "On this laptop, Gemini Nano runs inside Chrome. The image never leaves the device, and it answers in milliseconds."
-*(If your Chrome can't do on-device images, the badge will say ☁️. Say so and use voice for the ⚡ shot instead. Don't fake it.)*
+### 0:50–1:20 · 2. Multi-step task
+**On screen:** type or say *"pour me a glass of water"*. Voice line: `⚡ Reflex (local)` *Task → asking the brain to plan*. Then the task card: `☁️ Brain (cloud)` with 3–5 steps (POWER: grip the bottle… OPEN: release). Tap **Next** twice; the hand follows each step.
+> "The local reflex recognises this is a task, not a single command, and hands it to the brain, together with what the camera just saw. I run each step with a tap. Nothing happens automatically."
 
-### 1:05–1:35 · Unsure → cloud second opinion
-**On screen:** point at the **odd object** → Grab. First line: **⚡ On-device** `… → PINCH (0.45)`, then "On-device model is unsure. Asking the cloud for a second opinion…", then **☁️ Cloud** `Second opinion: … → KEY (0.85)`. "Using: KEY". The arm moves. Zoom into the log panel: both entries, both badges, both latencies.
-> "When the local model isn't sure, it asks the cloud for a second opinion: same image, a bigger model. The cloud has a real job here, handling the hard cases. If both are unsure, I confirm before anything moves."
+### 1:20–1:50 · 3. The cloud teaches the reflexes
+**On screen:** ⚙️ Settings → **🧠 Learn from my usage** → `☁️ Brain` → new rule appears: *"Prefer TRIPOD for pens"*; the status reads *"Local AI improved by the cloud: 1 personal rule"*. Close Settings → **Grab the pen** → `⚡ Reflex (local)` now picks **TRIPOD**.
+> "Earlier I corrected the hand a few times on pens. The brain read my usage log (text only) and wrote a personal rule. That rule now lives in the local prompt, so the on-device reflex makes the better choice by itself."
 
-### 1:35–1:55 · Voice
-**On screen:** 🎤 "grab the pen" → TRIPOD ⚡. Say "fist" → "Matched locally (no AI)".
-> "Natural phrases run on-device. Simple words like stop, open or fist skip AI entirely."
+### 1:50–2:15 · 4. Wi-Fi off
+**On screen:** turn Wi-Fi off (show the OS icon). The header pill changes to *"☁️ Brain offline · reflexes still working"*. Grab the pen → `⚡ Reflex (local)` TRIPOD, hand moves; the brain card says *"Brain offline, reflexes still working."* Type *"make a fist"* → ⚡ POWER.
+> "No internet? The reflexes, and the rule they learned, keep working on the device. The brain simply waits until we're back online."
+*(If your Chrome can't do on-device images, do this scene with typed/voice commands only, and say so.)*
 
-### 1:55–2:25 · Same app on Android: ☁️ cloud
-**On screen:** split screen. Laptop: Disconnect. Phone: open the same URL → ⚙️ shows "Gemini Nano: not available… cloud will be used" → Connect arm → HC-05 → Grab the **bottle** → **☁️ Cloud** POWER. The real arm closes.
-> "Same URL on an Android phone. There's no Gemini Nano here, so the exact same code falls back to the cloud. Same arm, same safety checks. Hybrid means it works for everyone, not just people with high-end laptops."
+### 2:15–2:40 · 5. Same app on an Android phone
+**On screen:** Wi-Fi back on. Laptop: Disconnect. Phone: same URL → Connect arm → HC-05 → Grab the bottle → `☁️ Reflex (cloud)` + the notice *"On this device the camera image is processed in the cloud"* → the real hand closes → a brain card appears.
+> "Same app on an Android phone. There's no on-device model here, so the reflexes run in the cloud, and the app says so clearly. Same arm, same safety rules. It works on any device."
 
-### 2:25–2:45 · STOP
-**On screen (phone or laptop):** start POWER, hit the big red **STOP** mid-motion: the hand freezes and the on-screen outline turns red. Then Grab the odd object again and hit STOP during "Asking the cloud…" → "STOP pressed: AI request cancelled. Arm NOT moved."
-> "STOP is always on screen. It bypasses AI and cancels any request still in flight, including the cloud second opinion."
-
-### 2:45–2:55 · Close
-**On screen:** "Why hybrid" table from the README → repo URL · MIT · Free.
-> "GripSense: on-device first, cloud when it matters. Built with Firebase AI Logic for #BuildHybridAI."
+### 2:40–2:55 · STOP + close
+**On screen:** start a grip and hit the big red **STOP**: the hand freezes. *(Optional: hit STOP while the brain is planning → "Planning cancelled by STOP.")* Then the README table *"How local and cloud AI complement each other"* → repo URL · MIT · Free.
+> "STOP always works, without AI, and cancels every pending request. Reflexes local, brain in the cloud, built with Firebase AI Logic for #BuildHybridAI."
 
 ---
-*Optional if time allows (cut a scene to fit under 3:00):* Task assistant, "pour me a glass of water" → steps with ☁️ badge → tap **Next** twice → STOP aborts the sequence.
-*Wi-Fi-off shot (optional, laptop):* turn Wi-Fi off → type "make a fist" → ⚡ On-device POWER.
+*Cut first if you're over time:* the Apply tap in scene 1, the second Next in scene 2, the typed command in scene 4.
+*Not in the video but in the app:* weekly therapist report and hardware troubleshooting (☁️ Brain tools).
