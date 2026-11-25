@@ -5,11 +5,12 @@
 **Platform:** Web (Chrome), Firebase AI Logic Web SDK with hybrid inference (Gemini Nano in Chrome + cloud Gemini).
 **Links:** Live demo `https://<project-id>.web.app` *(EDIT)* · Repo `https://github.com/<you>/gripsense` *(EDIT)* · Video `https://youtu.be/<id>` *(EDIT)*
 **Judges:** works without hardware. Mock arm mode is on by default (see the README section "For judges").
+**License:** Apache-2.0 · © 2026 Mouad Erraji
 
 ---
 
 ## Inspiration
-I have a motorised 3D-printed InMoov hand. Like most affordable prosthetic hands, it can make several grips (a fist, a pinch, a tripod for pens), but switching between them is slow and often needs the *other* hand to press a button, which is exactly the hand an amputee may not have. Commercial multi-grip hands solve this with expensive sensors. I wanted the hand to *see* what I'm reaching for and pick the grip itself, with a phone or laptop and free tools.
+I use a motorised 3D-printed **InMoov** hand, an open-source design by **Gaël Langevin** ([inmoov.fr](https://inmoov.fr)). I did not design the hand. Like most affordable prosthetic hands, it can make several grips (a fist, a pinch, a tripod for pens), but switching between them is slow and often needs the *other* hand to press a button, which is exactly the hand an amputee may not have. Commercial multi-grip hands solve this with expensive sensors. I wanted the hand to *see* what I'm reaching for and pick the grip itself, with a phone or laptop and free tools.
 
 A camera pointed at someone's kitchen, all day, should not stream to a server. And a hand must react in milliseconds, with or without Wi-Fi. But some things *need* a bigger model: planning a task, spotting that a bottle is heavy, learning my habits. So the design became: **local AI for reflexes, cloud AI for the brain, each with its own job.**
 
@@ -70,8 +71,14 @@ A camera pointed at someone's kitchen, all day, should not stream to a server. A
 - A BLE board (ESP32) option and per-finger force feedback.
 - Sharing anonymised, opt-in grip rules between users of the same hand design.
 
+## Hardware & reproducibility
+The arm is third-party hardware that isn't widely available, so GripSense never requires it to be judged:
+- **Mock arm mode** (default on the hosted app) lets anyone test every feature, including all real Firebase AI Logic calls, without hardware.
+- The **firmware**, **wiring and calibration guide (WIRING.md)** and the **serial protocol** (`G:<GRIP>`, `STOP`, replies `OK`/`ERR:`) are open source. Anyone with an InMoov hand, or **any 5-servo hand + Arduino Uno + HC-05**, can reproduce it.
+- I can provide **additional video** of the real arm on request.
+
 ## What was built during the submission period
-- **Existed before:** the 3D-printed InMoov hand/forearm hardware only.
+- **Existed before:** the 3D-printed hand/forearm hardware only. It is the **InMoov hand, an open-source design by Gaël Langevin (inmoov.fr)**. I did not design the hand.
 - **Built during the hackathon:**
   - The whole web app: UI, Mock arm, Web Serial/BLE transports, safety gate.
   - All Firebase AI Logic integration: reflex and brain models, prompts, validation, personal-rule learning, therapist report, troubleshooting.
@@ -80,4 +87,4 @@ A camera pointed at someone's kitchen, all day, should not stream to a server. A
   - Tests and documentation.
 
 ## Built with
-Firebase AI Logic (Web SDK, hybrid inference) · Gemini Nano (Chrome built-in Prompt API) · Gemini (cloud) · Firebase App Check · reCAPTCHA Enterprise · Firebase Hosting · TypeScript · Vite · Web Serial API · Web Bluetooth API · Web Speech API · getUserMedia (camera) · Arduino (C++) · HC-05 Bluetooth · MG996R servos · InMoov 3D-printed hand
+Firebase AI Logic (Web SDK, hybrid inference) · Gemini Nano (Chrome built-in Prompt API) · Gemini (cloud) · Firebase App Check · reCAPTCHA Enterprise · Firebase Hosting · TypeScript · Vite · Web Serial API · Web Bluetooth API · Web Speech API · getUserMedia (camera) · Arduino (C++) · HC-05 Bluetooth · MG996R servos · InMoov 3D-printed hand (design by Gaël Langevin)

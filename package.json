@@ -11,8 +11,8 @@
     "test": "node --test \"tests/**/*.test.ts\""
   },
   "keywords": [],
-  "author": "",
-  "license": "MIT",
+  "author": "Mouad Erraji",
+  "license": "Apache-2.0",
   "type": "module",
   "dependencies": {
     "firebase": "^13.4.0"

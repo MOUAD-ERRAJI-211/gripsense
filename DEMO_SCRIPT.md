@@ -8,7 +8,9 @@
 - On the table: a **pen**, a **full water bottle**, a **glass**.
 - **Prepare the learning scene:** in ⚙️ Settings, *Clear usage log*, and delete any rules. Then, off camera, do this **3 times**: Grab the pen → if the reflex picks PINCH, tap **Tripod** manually within 30 s (each one is logged as a *correction*). Check that the reflex really picks something other than TRIPOD for your pen; if it already picks TRIPOD, use another object/grip pair.
 - Settings: reflex mode `PREFER_ON_DEVICE`, Mock arm **off**. Screen recording on both devices + a second camera on the arm.
-- Record a backup take in **Mock arm** mode.
+- **Official rule: the video must show the project running on its intended platform.** Film the **real app in real Chrome** (laptop + Android phone) **driving the real InMoov arm**, with the arm visible on camera. A Mock-arm take is a backup only for single shots that fail; never make the whole video in Mock mode.
+- Use **no Google/Firebase/Gemini/Chrome logos** in titles, thumbnails or overlays. Saying or writing the product names is fine; logos could suggest sponsorship.
+- Credit on the closing card: *"Hand: InMoov, open-source design by Gaël Langevin (inmoov.fr)"*.
 
 ---
 
@@ -40,7 +42,7 @@
 > "Same app on an Android phone. There's no on-device model here, so the reflexes run in the cloud, and the app says so clearly. Same arm, same safety rules. It works on any device."
 
 ### 2:40–2:55 · STOP + close
-**On screen:** start a grip and hit the big red **STOP**: the hand freezes. *(Optional: hit STOP while the brain is planning → "Planning cancelled by STOP.")* Then the README table *"How local and cloud AI complement each other"* → repo URL · MIT · Free.
+**On screen:** start a grip and hit the big red **STOP**: the hand freezes. *(Optional: hit STOP while the brain is planning → "Planning cancelled by STOP.")* Then the README table *"How local and cloud AI complement each other"* → repo URL · Apache-2.0 · Free · *Hand: InMoov by Gaël Langevin (inmoov.fr)*.
 > "STOP always works, without AI, and cancels every pending request. Reflexes local, brain in the cloud, built with Firebase AI Logic for #BuildHybridAI."
 
 ---

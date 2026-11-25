@@ -1,0 +1,8 @@
+GripSense
+Copyright 2026 Mouad Erraji
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The 3D-printed hand it controls is the InMoov hand, an open-source design by
+Gael Langevin (https://inmoov.fr). The hand design is NOT part of this
+repository and is not covered by this license; see inmoov.fr for its terms.

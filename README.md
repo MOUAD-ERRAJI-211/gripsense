@@ -2,7 +2,7 @@
 
 > **The arm's reflexes run locally for speed and privacy; its brain lives in the cloud to plan, double-check and learn, and it teaches the reflexes to get better every day.**
 
-AI grip control for a 3D-printed prosthetic hand. Built with **Firebase AI Logic** for **#BuildHybridAI 2026**. Free, open source (MIT).
+AI grip control for a 3D-printed prosthetic hand. Built with **Firebase AI Logic** for **#BuildHybridAI 2026**. Free, open source (Apache-2.0).
 
 **Platform: Web (Chrome)**, using the Firebase AI Logic **Web SDK** (`firebase/ai`) with hybrid inference. On-device inference uses **Gemini Nano in desktop Chrome** (Chrome's built-in Prompt API). The same web app also opens in **Chrome on Android**, where web pages have no Gemini Nano, so the reflexes run in the cloud there. GripSense is **not** a native Android or iOS app.
 
@@ -52,6 +52,11 @@ Every AI message is labelled with its role, where it ran, and its latency: **⚡
 3. **Camera:** *Start camera* → point at a pen, bottle or key → **Grab**. You'll see a ⚡/☁️ reflex badge, the hand moving, then a ☁️ Brain card.
 4. **Text box:** type `make a fist` (reflex command), then `pour me a glass of water` (reflex → brain task plan, then tap **Next**).
 5. ⚙️ **Settings:** switch the reflex inference mode (`PREFER_ON_DEVICE` / `ONLY_ON_DEVICE` / `PREFER_IN_CLOUD` / `ONLY_IN_CLOUD`), then tap **Learn from my usage** after a few grabs and manual corrections.
+
+**No arm? No problem.** The official rules say the Sponsor may require physical access to third-party hardware that isn't widely available. GripSense is designed so that this is never needed:
+- **Mock arm mode** (default) lets anyone test the full app, including all real Firebase AI Logic calls, without hardware.
+- The **firmware** (`firmware/gripsense_arm/gripsense_arm.ino`), **wiring and calibration guide** ([WIRING.md](WIRING.md)) and the **serial protocol** (`G:<GRIP>\n`, `STOP\n`, replies `OK`/`ERR:<msg>`) are all open. Anyone with an InMoov hand, or **any 5-servo hand + Arduino Uno + HC-05**, can reproduce the setup.
+- On request I can provide **additional video** of the real arm, e.g. a specific feature or an unedited take.
 
 **To see ⚡ on-device inference**, set up Chrome for Gemini Nano (see [Setup § 5](#5-enable-on-device-gemini-nano-in-chrome-laptop)). Without it, every reflex runs in the cloud and is honestly labelled **☁️ Reflex (cloud)**. Nothing breaks.
 
@@ -197,7 +202,7 @@ The `SerialTransport` calls `navigator.serial.requestPort({ allowedBluetoothServ
 
 ## What was built during the submission period
 
-**Existed before the hackathon:** the 3D-printed **InMoov** hand/forearm hardware (printed parts, servos, tendons). No software from before the hackathon is used.
+**Existed before the hackathon:** the 3D-printed hand/forearm hardware. It is the **InMoov hand, an open-source design by Gaël Langevin ([inmoov.fr](https://inmoov.fr))**. **I did not design the hand**; I use the InMoov design as published. No software from before the hackathon is used.
 
 **Built during the submission period (Nov 2026):**
 - The whole GripSense web app: transport layer (Web Serial for the HC-05 on laptop and Android Chrome, Web Bluetooth NUS, Mock arm), safety gate with stop epoch, animated SVG hand, manual grips, settings.
@@ -226,9 +231,13 @@ The `SerialTransport` calls `navigator.serial.requestPort({ allowedBluetoothServ
 | [Vite](https://github.com/vitejs/vite) | Dev server + build (dev only) | MIT |
 | [TypeScript](https://github.com/microsoft/TypeScript) | Type checking (dev only) | Apache-2.0 |
 | Arduino `Servo` and `SoftwareSerial` libraries | Firmware (bundled with the Arduino IDE) | LGPL-2.1 (linked when compiled; not redistributed in this repo) |
-| [InMoov](https://inmoov.fr/) by Gaël Langevin | The 3D-printed hand design (hardware only; no InMoov files are in this repo) | CC BY-NC (see inmoov.fr) |
+| `lightningcss` (via Vite) | CSS minifier at build time only (no code in the app) | MPL-2.0 |
+| [InMoov](https://inmoov.fr/) by **Gaël Langevin** | The 3D-printed hand that GripSense controls. **Open-source hardware design by Gaël Langevin, not by me**; no InMoov files are in this repo | InMoov's own terms (CC BY-NC; see inmoov.fr) |
 
-No third-party images, icons or fonts are bundled: icons are Unicode emoji, the hand is an SVG drawn in code, and text uses system fonts. All are compatible with this project's MIT license. GripSense is free and non-commercial, which matches InMoov's non-commercial terms.
+**Apache-2.0 compatibility.** Every runtime package shipped in the web app (checked against `package-lock.json`) is Apache-2.0, MIT, BSD-2/3-Clause, ISC or 0BSD, all compatible with Apache-2.0. MPL-2.0 (`lightningcss`) is a build-time tool only. The Arduino libraries are not redistributed here.
+
+No third-party images, icons, logos or fonts are bundled: icons are Unicode emoji, the hand is an SVG drawn in code, and text uses system fonts. Google, Firebase, Gemini and Chrome are mentioned in text only, to describe the technology used. No logos, and no claim of endorsement or sponsorship. GripSense is free and non-commercial, which matches InMoov's non-commercial terms.
 
 ## License
-[MIT](LICENSE)
+[Apache License 2.0](LICENSE) · Copyright 2026 Mouad Erraji · see also [NOTICE](NOTICE).
+The InMoov hand design is not part of this repository and remains under its creator's terms.
