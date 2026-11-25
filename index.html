@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0f14" />
+    <meta name="description" content="GripSense: AI grip selection for a 3D-printed prosthetic arm, with hybrid on-device/cloud Gemini." />
+    <title>GripSense</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦾</text></svg>" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to controls</a>
+    <header class="topbar">
+      <h1>🦾 GripSense</h1>
+      <span id="status" class="pill pill-off" role="status" aria-live="polite">Disconnected</span>
+      <button id="connect" class="btn">Connect arm</button>
+      <button id="settings-toggle" class="btn btn-ghost" aria-expanded="false" aria-controls="settings">⚙️<span class="sr">Settings</span></button>
+    </header>
+
+    <main id="main">
+      <section id="settings" class="card" hidden aria-labelledby="settings-h">
+        <h2 id="settings-h">Settings</h2>
+        <label class="row">Inference mode
+          <select id="mode">
+            <option value="prefer_on_device">PREFER_ON_DEVICE (default)</option>
+            <option value="only_on_device">ONLY_ON_DEVICE</option>
+            <option value="prefer_in_cloud">PREFER_IN_CLOUD</option>
+            <option value="only_in_cloud">ONLY_IN_CLOUD</option>
+          </select>
+        </label>
+        <label class="row check"><input type="checkbox" id="mock" /> Mock arm (no hardware)</label>
+        <label class="row">Real arm connection
+          <select id="hardware">
+            <option value="serial">Web Serial: HC-05 Bluetooth (laptop &amp; Android) or USB</option>
+            <option value="ble">Bluetooth LE (Nordic UART, future ESP32/HM-10)</option>
+          </select>
+        </label>
+        <label class="row">Auto-move confidence threshold: <output id="threshold-out">0.60</output>
+          <input type="range" id="threshold" min="0.6" max="1" step="0.05" />
+        </label>
+        <label class="row check"><input type="checkbox" id="ask-cloud" /> Ask cloud when unsure (on-device answer below threshold → cloud second opinion)</label>
+        <div class="row">
+          <strong>On-device model (Gemini Nano):</strong>
+          <span id="nano-status">checking…</span>
+          <button id="nano-download" class="btn btn-small" hidden>Download model</button>
+        </div>
+        <div class="row">
+          <strong>Speech:</strong> <span id="speech-status">checking…</span>
+        </div>
+      </section>
+
+      <section class="card hand-card" aria-labelledby="hand-h">
+        <h2 id="hand-h">Arm <span id="transport-name" class="muted"></span></h2>
+        <div class="hand-wrap">
+          <div id="hand"></div>
+          <div>
+            <div class="big" id="current-grip" aria-live="polite">OPEN</div>
+            <div class="muted">Last reply: <code id="last-reply">—</code></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="manual-h">
+        <h2 id="manual-h">Manual grips</h2>
+        <div id="grips" class="grid"></div>
+      </section>
+
+      <section class="card" aria-labelledby="cam-h">
+        <h2 id="cam-h">Camera grip</h2>
+        <video id="video" playsinline muted aria-label="Camera preview"></video>
+        <canvas id="canvas" hidden></canvas>
+        <div class="actions">
+          <button id="cam-toggle" class="btn">Start camera</button>
+          <button id="grab" class="btn btn-primary" disabled>📷 Grab</button>
+        </div>
+        <div id="cam-result" class="result" aria-live="polite"></div>
+      </section>
+
+      <section class="card" aria-labelledby="voice-h">
+        <h2 id="voice-h">Voice &amp; text commands</h2>
+        <div class="actions">
+          <button id="mic" class="btn btn-primary">🎤 Speak</button>
+        </div>
+        <form id="text-form" class="actions">
+          <label for="text-cmd" class="sr">Type a command</label>
+          <input id="text-cmd" type="text" placeholder='e.g. "grab the pen"' autocomplete="off" />
+          <button class="btn" type="submit">Send</button>
+        </form>
+        <div id="voice-result" class="result" aria-live="polite"></div>
+      </section>
+
+      <section class="card" aria-labelledby="task-h">
+        <h2 id="task-h">Task assistant <span class="muted">☁️ cloud · you tap each step</span></h2>
+        <form id="task-form" class="actions">
+          <label for="task-text" class="sr">Describe a task</label>
+          <input id="task-text" type="text" placeholder='e.g. "pour me a glass of water"' autocomplete="off" />
+          <button class="btn" type="submit">Plan</button>
+        </form>
+        <div id="task-result" class="result" aria-live="polite"></div>
+        <ol id="task-steps" class="steps"></ol>
+        <div class="actions" id="task-actions" hidden>
+          <button id="task-next" class="btn btn-primary">▶ Next step</button>
+          <button id="task-abort" class="btn">✖ Abort</button>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="log-h">
+        <h2 id="log-h">Activity (last 10)</h2>
+        <ol id="log" class="log"></ol>
+      </section>
+
+      <p class="muted foot">Esc = STOP anywhere. Space = STOP (except while typing). Free &amp; open source (MIT).</p>
+    </main>
+
+    <button id="stop" class="stop" aria-keyshortcuts="Escape Space">■ STOP</button>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
