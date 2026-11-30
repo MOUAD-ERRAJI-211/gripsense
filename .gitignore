@@ -1,8 +1,9 @@
-node_modules/
-dist/
-.env
-.env.local
-.env.*.local
-.firebase/
 *.log
 .DS_Store
+.env
+.env.*.local
+.env.local
+.firebase/
+dist/
+node_modules/
+video/

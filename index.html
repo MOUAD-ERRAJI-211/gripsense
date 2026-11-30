@@ -3,144 +3,230 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0b0f14" />
-    <meta name="description" content="GripSense: AI grip selection for a 3D-printed prosthetic arm, with hybrid on-device/cloud Gemini." />
-    <title>GripSense</title>
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦾</text></svg>" />
+    <meta name="theme-color" content="#070A10" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="GripSense: a bionic nervous system for a 3D-printed prosthetic hand. Local AI reflexes, cloud AI brain, built with Firebase AI Logic." />
+    <title>GripSense · bionic nervous system</title>
+    <link rel="icon" id="favicon" href="data:," />
   </head>
   <body>
     <a class="skip" href="#main">Skip to controls</a>
+
+    <!-- ===================== STATUS BAR ===================== -->
     <header class="topbar">
-      <h1>🦾 GripSense</h1>
-      <span id="status" class="pill pill-off" role="status" aria-live="polite">Disconnected</span>
-      <span id="brain-status" class="pill pill-brain-on" role="status" aria-live="polite">☁️ Brain online</span>
-      <button id="connect" class="btn">Connect arm</button>
-      <button id="settings-toggle" class="btn btn-ghost" aria-expanded="false" aria-controls="settings">⚙️<span class="sr">Settings</span></button>
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">Grip<em>Sense</em></span>
+        <span class="brand-sub">bionic nervous system</span>
+      </div>
+      <div class="chips" aria-label="System status">
+        <span id="status" class="pill pill-off" role="status" aria-live="polite">Disconnected</span>
+        <span id="reflex-status" class="pill pill-reflex" role="status" aria-live="polite">⚡ Reflex: checking…</span>
+        <span id="brain-status" class="pill pill-brain-on" role="status" aria-live="polite">☁️ Brain online</span>
+        <span id="rules-summary" class="pill pill-rules" role="status" aria-live="polite"></span>
+      </div>
+      <div class="top-actions">
+        <button id="connect" class="btn btn-connect">Connect arm</button>
+        <button id="settings-toggle" class="btn btn-icon" aria-expanded="false" aria-controls="settings" title="Settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+          <span class="sr">Settings</span>
+        </button>
+      </div>
     </header>
 
-    <main id="main">
-      <section id="settings" class="card" hidden aria-labelledby="settings-h">
-        <h2 id="settings-h">Settings</h2>
-        <label class="row">⚡ Reflex inference mode (the ☁️ brain is always ONLY_IN_CLOUD)
-          <select id="mode">
-            <option value="prefer_on_device">PREFER_ON_DEVICE (default)</option>
-            <option value="only_on_device">ONLY_ON_DEVICE</option>
-            <option value="prefer_in_cloud">PREFER_IN_CLOUD</option>
-            <option value="only_in_cloud">ONLY_IN_CLOUD</option>
-          </select>
-        </label>
-        <label class="row check"><input type="checkbox" id="mock" /> Mock arm (no hardware)</label>
-        <label class="row">Real arm connection
-          <select id="hardware">
-            <option value="serial">Web Serial: HC-05 Bluetooth (laptop &amp; Android) or USB</option>
-            <option value="ble">Bluetooth LE (Nordic UART, future ESP32/HM-10)</option>
-          </select>
-        </label>
-        <label class="row">Auto-move confidence threshold: <output id="threshold-out">0.60</output>
-          <input type="range" id="threshold" min="0.6" max="1" step="0.05" />
-        </label>
-        <div class="row">
-          <strong>Personal rules (learned by the ☁️ brain, used by the ⚡ reflexes)</strong>
-          <span id="rules-status" class="muted"></span>
-          <ul id="rules" class="rules"></ul>
-          <div class="actions">
-            <button id="learn" class="btn">🧠 Learn from my usage</button>
-            <button id="clear-usage" class="btn btn-small">Clear usage log</button>
+    <main id="main" class="shell">
+      <!-- ===================== LEFT: EYES ===================== -->
+      <div class="col col-eyes">
+        <section class="panel eyes" id="cam-panel" aria-labelledby="cam-h">
+          <header class="panel-h">
+            <span class="num">01</span><h2 id="cam-h">Eyes</h2>
+            <span class="panel-hint">reflex vision · image stays on device</span>
+          </header>
+          <div class="viewfinder">
+            <video id="video" playsinline muted aria-label="Camera preview"></video>
+            <div class="cam-empty" id="cam-empty">
+              <svg viewBox="0 0 120 80" aria-hidden="true"><path d="M8 26V12a4 4 0 0 1 4-4h14M94 8h14a4 4 0 0 1 4 4v14M112 54v14a4 4 0 0 1-4 4H94M26 72H12a4 4 0 0 1-4-4V54"/><circle cx="60" cy="40" r="13"/><circle cx="60" cy="40" r="4"/></svg>
+              <p>Camera is off</p>
+              <p class="muted">Start the camera, point it at an object, then <b>Grab</b>.</p>
+            </div>
+            <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+            <div class="scan" aria-hidden="true"></div>
+            <div class="cam-label" id="cam-label" hidden></div>
           </div>
-          <span id="learn-result" class="muted" aria-live="polite"></span>
-        </div>
-        <div class="row">
-          <strong>On-device model (Gemini Nano):</strong>
-          <span id="nano-status">checking…</span>
-          <button id="nano-download" class="btn btn-small" hidden>Download model</button>
-        </div>
-        <div class="row">
-          <strong>Speech:</strong> <span id="speech-status">checking…</span>
-        </div>
-      </section>
+          <canvas id="canvas" hidden></canvas>
+          <p id="cam-privacy" class="notice" hidden></p>
+          <div class="actions">
+            <button id="cam-toggle" class="btn">Start camera</button>
+            <button id="grab" class="btn btn-reflex" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/></svg>
+              Grab
+            </button>
+          </div>
+        </section>
 
-      <section class="card hand-card" aria-labelledby="hand-h">
-        <h2 id="hand-h">Arm <span id="transport-name" class="muted"></span></h2>
-        <div class="hand-wrap">
-          <div id="hand"></div>
+        <section class="panel command" aria-labelledby="voice-h">
+          <header class="panel-h">
+            <span class="num">02</span><h2 id="voice-h">Voice &amp; text</h2>
+            <span class="panel-hint">a grip, or a task</span>
+          </header>
+          <form id="text-form" class="cmdbar">
+            <span class="cmd-prompt" aria-hidden="true">›</span>
+            <label for="text-cmd" class="sr">Type a command: a grip, or a task like "pour me a glass of water"</label>
+            <input id="text-cmd" type="text" placeholder='"grab the pen" · "pour me a glass of water"' autocomplete="off" />
+            <button id="mic" class="mic" type="button" aria-label="Speak a command">
+              <span class="wave" id="wave" aria-hidden="true"></span>
+              <svg class="mic-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+            </button>
+            <button class="btn btn-send" type="submit">Send</button>
+          </form>
+          <div id="voice-result" class="result" aria-live="polite"></div>
+        </section>
+
+        <section class="panel activity" aria-labelledby="log-h">
+          <header class="panel-h">
+            <span class="num">05</span><h2 id="log-h">Activity</h2>
+            <span class="panel-hint">last 10</span>
+          </header>
+          <ol id="log" class="log"></ol>
+        </section>
+      </div>
+
+      <!-- ===================== CENTER: HAND (hero) ===================== -->
+      <div class="col col-hand">
+        <section class="quickstart" id="quickstart" hidden aria-labelledby="qs-h">
           <div>
-            <div class="big" id="current-grip" aria-live="polite">OPEN</div>
-            <div class="muted">Last reply: <code id="last-reply">—</code></div>
-            <div class="muted" id="rules-summary"></div>
+            <h2 id="qs-h">Judge quick-start <span class="muted">· mock arm, real AI</span></h2>
+            <ol>
+              <li><b>Connect arm</b> (mock)</li>
+              <li>Tap a grip below</li>
+              <li><b>Eyes:</b> start camera → <b>Grab</b></li>
+              <li>Type <i>pour me a glass of water</i></li>
+            </ol>
           </div>
-        </div>
-      </section>
+          <button id="quickstart-close" class="btn btn-small" aria-label="Dismiss quick-start">Got it</button>
+        </section>
 
-      <section class="card" aria-labelledby="manual-h">
-        <h2 id="manual-h">Manual grips</h2>
-        <div id="grips" class="grid"></div>
-      </section>
-
-      <section class="card" aria-labelledby="cam-h">
-        <h2 id="cam-h">Camera grip</h2>
-        <video id="video" playsinline muted aria-label="Camera preview"></video>
-        <canvas id="canvas" hidden></canvas>
-        <p id="cam-privacy" class="notice" hidden></p>
-        <div class="actions">
-          <button id="cam-toggle" class="btn">Start camera</button>
-          <button id="grab" class="btn btn-primary" disabled>📷 Grab</button>
-        </div>
-        <div id="cam-result" class="result" aria-live="polite"></div>
-      </section>
-
-      <section class="card" aria-labelledby="voice-h">
-        <h2 id="voice-h">Voice &amp; text <span class="muted">a grip, or a task like "pour me a glass of water"</span></h2>
-        <div class="actions">
-          <button id="mic" class="btn btn-primary">🎤 Speak</button>
-        </div>
-        <form id="text-form" class="actions">
-          <label for="text-cmd" class="sr">Type a command</label>
-          <input id="text-cmd" type="text" placeholder='e.g. "grab the pen"' autocomplete="off" />
-          <button class="btn" type="submit">Send</button>
-        </form>
-        <div id="voice-result" class="result" aria-live="polite"></div>
-      </section>
-
-      <section class="card" aria-labelledby="task-h" id="task-card" hidden>
-        <h2 id="task-h">Task steps <span class="muted">☁️ planned by the brain · you tap each step</span></h2>
-        <div id="task-result" class="result" aria-live="polite"></div>
-        <ol id="task-steps" class="steps"></ol>
-        <div class="actions" id="task-actions" hidden>
-          <button id="task-next" class="btn btn-primary">▶ Next step</button>
-          <button id="task-abort" class="btn">✖ Abort</button>
-        </div>
-      </section>
-
-      <section class="card" aria-labelledby="tools-h">
-        <h2 id="tools-h">Brain tools <span class="muted">☁️ text only</span></h2>
-        <div class="actions">
-          <button id="report-btn" class="btn">📋 Weekly therapist report</button>
-        </div>
-        <div id="report-out" hidden>
-          <label for="report-text" class="sr">Report</label>
-          <textarea id="report-text" class="report" readonly></textarea>
-          <div class="actions">
-            <button id="report-copy" class="btn btn-small">Copy</button>
-            <button id="report-save" class="btn btn-small">Download .txt</button>
+        <section class="panel hero" aria-labelledby="hand-h">
+          <header class="panel-h">
+            <span class="num">03</span><h2 id="hand-h">Hand</h2>
+            <span class="panel-hint" id="transport-name"></span>
+          </header>
+          <div class="hero-stage">
+            <div id="hand"></div>
           </div>
+          <div class="grip-readout">
+            <div class="grip-name" id="current-grip" aria-live="polite">Open</div>
+            <div class="grip-meta"><span id="grip-meta">release · relax the hand</span> <span class="dot-sep">·</span> reply <code id="last-reply">—</code></div>
+          </div>
+          <div id="grips" class="grips" role="group" aria-label="Manual grips"></div>
+        </section>
+      </div>
+
+      <!-- ===================== RIGHT: NERVOUS SYSTEM ===================== -->
+      <div class="col col-nerve">
+        <div class="nerve-scroll">
+          <section class="panel nerve" aria-labelledby="nerve-h">
+            <header class="panel-h">
+              <span class="num">04</span><h2 id="nerve-h">Nervous system</h2>
+              <span class="panel-hint"><span class="k-reflex">⚡ reflex · local</span> <span class="k-brain">☁️ brain · cloud</span></span>
+            </header>
+            <div id="nerve" class="nerve-graph"></div>
+            <div id="cam-result" class="result decision" aria-live="polite"></div>
+          </section>
+
+          <section class="panel task" aria-labelledby="task-h" id="task-card" hidden>
+            <header class="panel-h">
+              <span class="num brain">☁️</span><h2 id="task-h">Task plan</h2>
+              <span class="panel-hint">brain plans · you tap each step</span>
+            </header>
+            <div id="task-result" class="result" aria-live="polite"></div>
+            <ol id="task-steps" class="steps"></ol>
+            <div class="actions" id="task-actions" hidden>
+              <button id="task-next" class="btn btn-brain">▶ Next step</button>
+              <button id="task-abort" class="btn">Abort</button>
+            </div>
+          </section>
+
+          <section class="panel learning" aria-labelledby="learn-h">
+            <header class="panel-h">
+              <span class="num brain">☁️</span><h2 id="learn-h">Learning</h2>
+              <span class="panel-hint">cloud teaches local</span>
+            </header>
+            <p id="rules-status" class="muted"></p>
+            <ul id="rules" class="rules"></ul>
+            <div class="actions">
+              <button id="learn" class="btn btn-brain">Learn from my usage</button>
+              <button id="clear-usage" class="btn btn-small">Clear usage log</button>
+            </div>
+            <p id="learn-result" class="muted" aria-live="polite"></p>
+          </section>
         </div>
-        <form id="help-form" class="actions">
-          <label for="help-text" class="sr">Describe a hardware problem</label>
-          <input id="help-text" type="text" placeholder='Troubleshoot: e.g. "my index finger doesn&apos;t close"' autocomplete="off" />
-          <button class="btn" type="submit">Help</button>
-        </form>
-        <div id="help-out" class="result" aria-live="polite"></div>
-      </section>
 
-      <section class="card" aria-labelledby="log-h">
-        <h2 id="log-h">Activity (last 10)</h2>
-        <ol id="log" class="log"></ol>
-      </section>
-
-      <p class="muted foot">Esc = STOP anywhere. Space = STOP (except while typing). Free &amp; open source (Apache-2.0).</p>
+        <div class="stop-cell">
+          <button id="stop" class="stop" aria-keyshortcuts="Escape Space">
+            <span class="stop-icon" aria-hidden="true"></span>
+            <span class="stop-word">STOP</span>
+            <span class="stop-keys" aria-hidden="true">Esc · Space</span>
+          </button>
+        </div>
+      </div>
     </main>
 
-    <button id="stop" class="stop" aria-keyshortcuts="Escape Space">■ STOP</button>
+    <!-- ===================== SETTINGS DRAWER ===================== -->
+    <section id="settings" class="drawer" hidden aria-labelledby="settings-h">
+      <header class="panel-h">
+        <h2 id="settings-h">Settings</h2>
+        <button id="settings-close" class="btn btn-small" aria-label="Close settings">Close</button>
+      </header>
+      <div class="drawer-body">
+        <fieldset class="group">
+          <legend>Inference</legend>
+          <label class="row">⚡ Reflex inference mode <span class="muted">(the ☁️ brain is always ONLY_IN_CLOUD)</span>
+            <select id="mode">
+              <option value="prefer_on_device">PREFER_ON_DEVICE (default)</option>
+              <option value="only_on_device">ONLY_ON_DEVICE</option>
+              <option value="prefer_in_cloud">PREFER_IN_CLOUD</option>
+              <option value="only_in_cloud">ONLY_IN_CLOUD</option>
+            </select>
+          </label>
+          <label class="row">Auto-move confidence threshold <output id="threshold-out">0.60</output>
+            <input type="range" id="threshold" min="0.6" max="1" step="0.05" />
+          </label>
+          <div class="row"><span>On-device model (Gemini Nano)</span><span id="nano-status" class="mono">checking…</span>
+            <button id="nano-download" class="btn btn-small" hidden>Download model</button></div>
+          <div class="row"><span>Speech</span><span id="speech-status" class="mono">checking…</span></div>
+        </fieldset>
+        <fieldset class="group">
+          <legend>Arm</legend>
+          <label class="row check"><input type="checkbox" id="mock" /> Mock arm (no hardware)</label>
+          <label class="row">Real arm connection
+            <select id="hardware">
+              <option value="serial">Web Serial: HC-05 Bluetooth (laptop &amp; Android) or USB</option>
+              <option value="ble">Bluetooth LE (Nordic UART, future ESP32/HM-10)</option>
+            </select>
+          </label>
+        </fieldset>
+        <fieldset class="group">
+          <legend>☁️ Brain tools <span class="muted">text only</span></legend>
+          <button id="report-btn" class="btn">Weekly therapist report</button>
+          <div id="report-out" hidden>
+            <label for="report-text" class="sr">Report</label>
+            <textarea id="report-text" class="report" readonly></textarea>
+            <div class="actions">
+              <button id="report-copy" class="btn btn-small">Copy</button>
+              <button id="report-save" class="btn btn-small">Download .txt</button>
+            </div>
+          </div>
+          <form id="help-form" class="actions">
+            <label for="help-text" class="sr">Describe a hardware problem</label>
+            <input id="help-text" type="text" placeholder='Troubleshoot: "my index finger doesn&apos;t close"' autocomplete="off" />
+            <button class="btn" type="submit">Help</button>
+          </form>
+          <div id="help-out" class="result" aria-live="polite"></div>
+        </fieldset>
+        <p class="muted foot">Esc = STOP anywhere · Space = STOP (except while typing) · Free &amp; open source (Apache-2.0)</p>
+      </div>
+    </section>
 
     <script type="module" src="/src/main.ts"></script>
   </body>
