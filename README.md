@@ -154,7 +154,7 @@ WIRING.md             wiring table + diagram, power, calibration checklist, HC-0
 
 ### 2. Install and run (no Firebase needed for mock mode)
 ```bash
-git clone __REPO_URL__.git && cd gripsense
+git clone https://github.com/MOUAD-ERRAJI-211/gripsense.git && cd gripsense
 npm install
 cp .env.example .env      # Windows: copy .env.example .env
 npm run dev               # http://localhost:5173

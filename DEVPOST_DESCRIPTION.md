@@ -3,7 +3,7 @@
 **Tagline:** The arm's reflexes run locally for speed and privacy; its brain lives in the cloud to plan, double-check and learn, and it teaches the reflexes to get better every day.
 
 **Platform:** Web (Chrome), Firebase AI Logic Web SDK with hybrid inference (Gemini Nano in Chrome + cloud Gemini).
-**Links:** Live demo https://gripsense-9b7ad.web.app · Repo __REPO_URL__ · Video https://youtu.be/YOUR_VIDEO_ID *(paste the YouTube link)*
+**Links:** Live demo https://gripsense-9b7ad.web.app · Repo https://github.com/MOUAD-ERRAJI-211/gripsense · Video https://youtu.be/YOUR_VIDEO_ID *(paste the YouTube link)*
 **Judges:** works without hardware. Mock arm mode is on by default (see the README section "For judges").
 **License:** Apache-2.0 · © 2026 Mouad Erraji
 
