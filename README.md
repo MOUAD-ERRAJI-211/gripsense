@@ -67,7 +67,7 @@ Every AI message is labelled with its role, where it ran, and its latency: **⚡
 - Only **reflex** grips can move the arm automatically, and only at confidence ≥ the threshold (default 0.6, can't be set lower). Below that, the user confirms.
 - **The brain never moves the arm.** "Apply" cards and task steps each need a tap.
 - **STOP** is sent first, synchronously. It then **aborts every pending reflex and brain request** (`AbortSignal`), removes "Apply" buttons, cancels confirmations, aborts a task sequence, and increments a *stop epoch* so any late answer is discarded.
-- Firmware: STOP freezes all fingers in place, garbage input triggers a STOP, and the servos stay unpowered until the arm is calibrated.
+- Firmware: moves **one finger at a time** (only one servo powered, 600 ms each). STOP cancels all pending finger moves immediately and releases the moving finger where it is, and garbage input triggers a STOP.
 
 ## Architecture
 
@@ -183,7 +183,7 @@ Vite bakes the `VITE_*` values from your `.env` into the build, so deploy from a
 Full wiring table, diagram, power notes, calibration checklist and pairing steps: **[WIRING.md](WIRING.md)**.
 
 - **Arduino Uno + HC-05** (Bluetooth Classic SPP, 9600 baud) and **5 servos** (InMoov hand, MG996R-class) on a separate 5–6 V supply
-- Grips: `OPEN, POWER, PINCH, TRIPOD, KEY, POINT`. Protocol: `G:<GRIP>\n`, and `STOP\n` freezes all fingers. The arm replies `OK\n` or `ERR:<msg>\n`.
+- Grips: `OPEN, POWER, PINCH, TRIPOD, KEY, POINT`. Protocol: `G:<GRIP>\n`, and `STOP\n` stops all finger movement immediately. The arm replies `OK\n` or `ERR:<msg>\n`.
 - All settings: `src/config.ts` (app) and the CONFIG block at the top of the `.ino` (firmware).
 
 ### Connecting the arm (Web Serial is the default)
@@ -197,7 +197,7 @@ The `SerialTransport` calls `navigator.serial.requestPort({ allowedBluetoothServ
 ### Troubleshooting
 - **HC-05 not in the picker:** pair it in the OS first. Make sure nothing else is connected to it (one connection at a time). Update Chrome.
 - **"Web Serial needs HTTPS":** on the phone, use `https://<project-id>.web.app`, not a `http://192.168…` dev URL.
-- **Last reply `ERR:not calibrated`:** finish the calibration checklist in WIRING.md and set `CALIBRATED = true`.
+- **A finger doesn't move:** test it alone from the Serial Monitor (`F:<finger>:<angle>`, see WIRING.md § 4), and check its signal pin (thumb D3, index D6, middle D9, ring D12, pinky D5).
 - **Uno resets when the hand closes:** the servo supply is too weak or the grounds aren't shared (WIRING.md → Power).
 
 ## What was built during the submission period
@@ -215,7 +215,7 @@ The `SerialTransport` calls `navigator.serial.requestPort({ allowedBluetoothServ
   - Role/location/latency badges, and brain-offline handling.
 - Validation for every AI JSON shape, with unit tests (`npm test`).
 - App Check with reCAPTCHA Enterprise (fail-closed), dev-only debug token.
-- The serial **command protocol** and the **Arduino firmware** (smooth motion, hard STOP, calibration mode), plus WIRING.md.
+- The serial **command protocol** and the **Arduino firmware** (one-finger-at-a-time motion for power safety, instant STOP, single-finger test command), plus WIRING.md.
 
 ## Limitations / next steps
 - AI grip choice is a suggestion. The user stays in control (confirm step, Apply cards, tap-per-step tasks, STOP).

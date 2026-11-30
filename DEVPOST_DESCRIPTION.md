@@ -42,7 +42,7 @@ A camera pointed at someone's kitchen, all day, should not stream to a server. A
   - The brain never moves the arm.
   - STOP aborts every in-flight request (`AbortSignal`) and discards late answers with a "stop epoch".
 - **Vite + TypeScript, plain DOM.** Accessible, high-contrast, one-handed UI. Deployed on **Firebase Hosting**.
-- **Hardware:** Arduino Uno + HC-05 + 5 MG996R-class servos in an InMoov hand. My firmware uses a simple line protocol (`G:PINCH`, `STOP`), smooth motion, a hard freeze on STOP, and a calibration mode that keeps the servos unpowered until calibrated, so the tendons can't snap.
+- **Hardware:** Arduino Uno + HC-05 + 5 MG996R-class servos in an InMoov hand. My firmware uses a simple line protocol (`G:PINCH`, `STOP`). It moves **one finger at a time** (attach → move for 600 ms → detach): with all five servos powered at once the hand misbehaved, so only one servo is ever powered. Opening fingers move first (thumb → pinky), then closing fingers (pinky → thumb). STOP cancels the remaining finger moves instantly.
 
 ## Challenges I ran into
 - **Making local and cloud *complement* each other** instead of "cloud = fallback". The breakthrough was giving the brain jobs the reflex can't do (parallel second look, planning, learning) and having the brain *teach* the reflex through validated personal rules.
