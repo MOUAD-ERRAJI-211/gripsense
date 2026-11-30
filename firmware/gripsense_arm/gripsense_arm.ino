@@ -1,53 +1,43 @@
 /*
- * GripSense arm firmware — Arduino Uno + HC-05 (Bluetooth Classic SPP) + 5 servos (InMoov hand).
- * Wiring + calibration guide: see WIRING.md in the repo root.
+ * GripSense arm firmware: Arduino Uno + HC-05 (Bluetooth Classic SPP) + 5 servos (InMoov hand).
+ * Wiring: see WIRING.md in the repo root.
  *
- * Protocol (one ASCII line per command, '\n' terminated, '\r' ignored):
- *   G:<GRIP>        move to grip, e.g. "G:PINCH"            -> "OK" | "ERR:<msg>"
- *   STOP            freeze ALL fingers where they are now    -> "OK"
- * USB Serial Monitor only (9600 baud, line ending "Newline") — calibration helpers:
- *   F:<0-4>:<deg>   move ONE finger to an angle (0=thumb 1=index 2=middle 3=ring 4=pinky)
- *   ANGLES          print current angle of every finger
+ * ONE FINGER AT A TIME (power-safe): with all 5 servos powered at once the hand misbehaves,
+ * so every move is: write(angle) -> attach(pin) -> wait 600 ms -> detach(). Only one servo is
+ * ever powered. Order per grip: fingers that OPEN first (thumb -> pinky), then fingers that
+ * CLOSE (pinky -> thumb). The wait is non-blocking, so STOP is handled instantly, even mid-move.
  *
- * Servo + SoftwareSerial on the Uno:
- *   Servo uses Timer1 -> analogWrite() PWM is lost on D9/D10, but servo SIGNALS work on any pin (incl. D9).
- *   SoftwareSerial briefly disables interrupts (~1 ms per byte at 9600 baud), which can delay servo pulses
- *   => a small twitch only while a command is being received. No pin choice avoids that.
- *   If you see twitching that bothers you, set BT_ON_HARDWARE_SERIAL to 1 and move the HC-05 to D0/D1
- *   (see WIRING.md: you must unplug the HC-05 to upload, and the USB Serial Monitor is then shared).
+ * Protocol (one ASCII line per command, '\n' terminated, '\r' ignored), unchanged:
+ *   G:<GRIP>        start moving to a grip, e.g. "G:PINCH"   -> "OK" | "ERR:<msg>"
+ *   STOP            stop immediately: no further finger moves, the moving finger is released
+ *                   where it is (fingers stay where they are)  -> "OK"
+ * USB Serial Monitor only (9600 baud, line ending "Newline"):
+ *   F:<0-4>:<deg>   move ONE finger (0=thumb 1=index 2=middle 3=ring 4=pinky) to 0..180
+ *   ANGLES          print the last known angle of every finger ("?" = unknown)
  */
 #include <Servo.h>
 
-// ---------------- CONFIG (EDIT) ----------------
+// ---------------- CONFIG (matches the real hand) ----------------
 #define BT_ON_HARDWARE_SERIAL 0         // 0 = HC-05 on SoftwareSerial D10/D11 (default), 1 = HC-05 on D0/D1
-const long BT_BAUD = 9600;              // HC-05 default data-mode baud. Must match src/config.ts SERIAL.baudRate
+const long BT_BAUD = 9600;              // HC-05 default. Must match src/config.ts SERIAL.baudRate
 
-// SAFETY: leave false until you have finished the calibration checklist in WIRING.md.
-// While false: servos are NOT powered at boot and G: commands are refused (only F: from USB works).
-const bool CALIBRATED = false;
+const uint8_t NUM_FINGERS = 5;          // 0 thumb, 1 index, 2 middle, 3 ring, 4 pinky
+const uint8_t SERVO_PINS[NUM_FINGERS] = {3, 6, 9, 12, 5};   // thumb D3, index D6, middle D9, ring D12, pinky D5
+const uint16_t MOVE_MS = 600;           // time one finger is powered for a move
 
-const uint8_t NUM_FINGERS = 5;          // thumb, index, middle, ring, pinky
-const uint8_t SERVO_PINS[NUM_FINGERS]   = {3, 5, 6, 9, 12};
-// Record your measured angles here (WIRING.md > Calibration). If a finger moves the wrong way, swap them.
-const uint8_t OPEN_ANGLE[NUM_FINGERS]   = {90, 90, 90, 90, 90};
-const uint8_t CLOSED_ANGLE[NUM_FINGERS] = {90, 90, 90, 90, 90};
-
-// Grips: name + flexion % per finger (0 = open, 100 = closed). Names must match src/config.ts GRIPS.
-struct Grip { const char* name; uint8_t flex[NUM_FINGERS]; };
+// Grip angles in degrees: 0 = open, 180 = closed. Names must match src/config.ts GRIPS.
+struct Grip { const char* name; uint8_t deg[NUM_FINGERS]; };
 const Grip GRIPS[] = {
   //            thumb index middle ring pinky
-  {"OPEN",   {  0,    0,    0,    0,    0}},
-  {"POWER",  {100,  100,  100,  100,  100}},
-  {"PINCH",  { 70,   70,    0,    0,    0}},
-  {"TRIPOD", { 70,   60,   60,  100,  100}},
-  {"KEY",    { 50,  100,  100,  100,  100}},
-  {"POINT",  {100,    0,  100,  100,  100}},
+  {"OPEN",   {   0,    0,    0,    0,    0}},
+  {"POWER",  { 180,  180,  180,  180,  180}},
+  {"PINCH",  { 130,  130,    0,    0,    0}},
+  {"TRIPOD", { 130,  110,  110,  180,  180}},
+  {"KEY",    {  90,  180,  180,  180,  180}},
+  {"POINT",  { 180,    0,  180,  180,  180}},
 };
 const uint8_t NUM_GRIPS = sizeof(GRIPS) / sizeof(GRIPS[0]);
-
-const uint8_t STEP_DEG = 2;             // degrees per step (speed). Lower = gentler on tendons.
-const uint16_t STEP_MS = 15;            // ms between steps
-// ------------------------------------------------
+// ----------------------------------------------------------------
 
 #if BT_ON_HARDWARE_SERIAL
   #define BT Serial
@@ -57,34 +47,80 @@ const uint16_t STEP_MS = 15;            // ms between steps
   #define BT btSoft
 #endif
 
-Servo servos[NUM_FINGERS];
-int current[NUM_FINGERS];
-int target[NUM_FINGERS];
-bool attached[NUM_FINGERS] = {false, false, false, false, false};
-unsigned long lastStep = 0;
+Servo servo;                            // one Servo object, re-attached to one finger at a time
+int pos[NUM_FINGERS];                   // last known angle per finger
+bool known[NUM_FINGERS] = {false, false, false, false, false};  // unknown at power-up
+
+// Move queue (at most one entry per finger) + the move currently running.
+uint8_t qFinger[NUM_FINGERS];
+uint8_t qAngle[NUM_FINGERS];
+uint8_t qLen = 0, qIdx = 0;
+int activeFinger = -1;
+uint8_t activeAngle = 0;
+unsigned long activeSince = 0;
 
 char btBuf[32];  uint8_t btLen = 0;
 #if !BT_ON_HARDWARE_SERIAL
 char usbBuf[32]; uint8_t usbLen = 0;
 #endif
 
-int angleFor(uint8_t finger, uint8_t flexPct) {
-  return OPEN_ANGLE[finger] + ((long)(CLOSED_ANGLE[finger] - OPEN_ANGLE[finger]) * flexPct) / 100;
-}
-
-void attachFinger(uint8_t i) {
-  if (attached[i]) return;
-  servos[i].write(current[i]);          // set pulse BEFORE attach so it doesn't jump to 90°
-  servos[i].attach(SERVO_PINS[i]);
-  attached[i] = true;
-}
-
-/** STOP = freeze: every finger keeps its current position (servos stay powered, object stays held). */
-void emergencyStop() {
-  for (uint8_t i = 0; i < NUM_FINGERS; i++) target[i] = current[i];
-}
-
 void reply(Stream& out, const char* msg) { out.print(msg); out.print('\n'); }
+
+void startNextMove() {
+  if (activeFinger >= 0 || qIdx >= qLen) return;
+  uint8_t f = qFinger[qIdx];
+  uint8_t a = qAngle[qIdx];
+  qIdx++;
+  servo.write(a);                       // set the pulse BEFORE attach: no jump toward 90°
+  servo.attach(SERVO_PINS[f]);
+  activeFinger = f;
+  activeAngle = a;
+  activeSince = millis();
+}
+
+void finishMoveIfDone() {
+  if (activeFinger < 0 || millis() - activeSince < MOVE_MS) return;
+  servo.detach();                       // power off this finger before the next one starts
+  pos[activeFinger] = activeAngle;
+  known[activeFinger] = true;
+  activeFinger = -1;
+}
+
+/** STOP: drop all pending moves, release the moving finger where it is. */
+void emergencyStop() {
+  qLen = 0;
+  qIdx = 0;
+  if (activeFinger >= 0) {
+    servo.detach();
+    known[activeFinger] = false;        // stopped mid-move: exact angle unknown
+    activeFinger = -1;
+  }
+}
+
+/** Plan a grip: opening fingers first (thumb -> pinky), then closing fingers (pinky -> thumb). */
+void planGrip(const Grip& g) {
+  qLen = 0;
+  qIdx = 0;
+  int cur[NUM_FINGERS];
+  bool curKnown[NUM_FINGERS];
+  for (uint8_t f = 0; f < NUM_FINGERS; f++) {
+    cur[f] = pos[f];
+    curKnown[f] = known[f];
+    if ((int)f == activeFinger) { cur[f] = activeAngle; curKnown[f] = true; }  // will finish there
+  }
+  // 1) fingers that open (target below current; unknown fingers going to 0)
+  for (uint8_t f = 0; f < NUM_FINGERS; f++) {
+    uint8_t t = g.deg[f];
+    bool opens = curKnown[f] ? (t < cur[f]) : (t == 0);
+    if (opens) { qFinger[qLen] = f; qAngle[qLen] = t; qLen++; }
+  }
+  // 2) fingers that close (target above current; unknown fingers going above 0)
+  for (int f = NUM_FINGERS - 1; f >= 0; f--) {
+    uint8_t t = g.deg[f];
+    bool closes = curKnown[f] ? (t > cur[f]) : (t > 0);
+    if (closes) { qFinger[qLen] = f; qAngle[qLen] = t; qLen++; }
+  }
+}
 
 void handleLine(char* line, Stream& out, bool fromUsb) {
   int n = strlen(line);
@@ -95,10 +131,9 @@ void handleLine(char* line, Stream& out, bool fromUsb) {
   if (strcmp(line, "STOP") == 0) { emergencyStop(); reply(out, "OK"); return; }
 
   if (strncmp(line, "G:", 2) == 0) {
-    if (!CALIBRATED) { reply(out, "ERR:not calibrated"); return; }
     for (uint8_t g = 0; g < NUM_GRIPS; g++) {
       if (strcmp(line + 2, GRIPS[g].name) == 0) {
-        for (uint8_t i = 0; i < NUM_FINGERS; i++) { attachFinger(i); target[i] = angleFor(i, GRIPS[g].flex[i]); }
+        planGrip(GRIPS[g]);             // replaces any pending moves; a running move finishes first
         reply(out, "OK");
         return;
       }
@@ -110,9 +145,8 @@ void handleLine(char* line, Stream& out, bool fromUsb) {
   if (fromUsb && strncmp(line, "F:", 2) == 0) {        // calibration: F:<finger>:<angle>
     int f = -1, a = -1;
     if (sscanf(line + 2, "%d:%d", &f, &a) == 2 && f >= 0 && f < NUM_FINGERS && a >= 0 && a <= 180) {
-      if (!attached[f]) current[f] = a;                 // first move of an unattached finger: start there
-      attachFinger(f);
-      target[f] = a;
+      qLen = 0; qIdx = 0;
+      qFinger[0] = f; qAngle[0] = a; qLen = 1;
       reply(out, "OK");
     } else {
       reply(out, "ERR:use F:<0-4>:<0-180>");
@@ -121,7 +155,11 @@ void handleLine(char* line, Stream& out, bool fromUsb) {
   }
 
   if (fromUsb && strcmp(line, "ANGLES") == 0) {
-    for (uint8_t i = 0; i < NUM_FINGERS; i++) { out.print(i); out.print('='); out.print(current[i]); out.print(' '); }
+    for (uint8_t i = 0; i < NUM_FINGERS; i++) {
+      out.print(i); out.print('=');
+      if (known[i]) out.print(pos[i]); else out.print('?');
+      out.print(' ');
+    }
     out.print('\n');
     return;
   }
@@ -146,13 +184,9 @@ void setup() {
   Serial.begin(9600);
   btSoft.begin(BT_BAUD);
 #endif
-  for (uint8_t i = 0; i < NUM_FINGERS; i++) current[i] = target[i] = angleFor(i, 0);  // OPEN
-  if (CALIBRATED) {
-    for (uint8_t i = 0; i < NUM_FINGERS; i++) attachFinger(i);
-    Serial.println(F("GripSense arm ready"));
-  } else {
-    Serial.println(F("GripSense: NOT CALIBRATED. Servos off. Use F:<finger>:<angle> (see WIRING.md)."));
-  }
+  for (uint8_t i = 0; i < NUM_FINGERS; i++) pos[i] = 0;
+  // No servo is powered at boot. The first grip command moves every finger once (positions unknown).
+  Serial.println(F("GripSense arm ready (one finger at a time)"));
 }
 
 void loop() {
@@ -162,15 +196,6 @@ void loop() {
   pump(BT, btBuf, btLen, sizeof(btBuf), false);
   pump(Serial, usbBuf, usbLen, sizeof(usbBuf), true);
 #endif
-
-  if (millis() - lastStep >= STEP_MS) {
-    lastStep = millis();
-    for (uint8_t i = 0; i < NUM_FINGERS; i++) {
-      if (!attached[i]) continue;
-      int d = target[i] - current[i];
-      if (d == 0) continue;
-      current[i] += (d > 0) ? min(d, (int)STEP_DEG) : max(d, -(int)STEP_DEG);
-      servos[i].write(current[i]);
-    }
-  }
+  finishMoveIfDone();
+  startNextMove();
 }

@@ -18,6 +18,17 @@ export const GRIP_INFO: Record<Grip, { label: string; emoji: string; useFor: str
   POINT:  { label: 'Point',  emoji: '☝️', useFor: 'index extended: pressing buttons, typing, touchscreens' },
 };
 
+/**
+ * Real hardware reference (the firmware is the source of truth: firmware/gripsense_arm/gripsense_arm.ino).
+ * Arduino Uno + HC-05. Servos move ONE FINGER AT A TIME (attach -> move 600 ms -> detach) for power safety:
+ * opening fingers first (thumb -> pinky), then closing fingers (pinky -> thumb).
+ */
+export const HARDWARE = {
+  servoPins: { thumb: 3, index: 6, middle: 9, ring: 12, pinky: 5 },
+  hc05: { rx: 10, tx: 11 },
+  moveMsPerFinger: 600,
+} as const;
+
 /** Command protocol (one ASCII line per command). */
 export const PROTOCOL = {
   gripCommand: (g: Grip) => `G:${g}\n`,

@@ -9,10 +9,10 @@ Hardware: **Arduino Uno + HC-05 + 5 servos** (InMoov hand, MG996R-class). Firmwa
 | From | To (Arduino Uno) | Notes |
 |---|---|---|
 | Thumb servo signal (orange/yellow) | **D3** | finger index 0 |
-| Index servo signal | **D5** | finger index 1 |
-| Middle servo signal | **D6** | finger index 2 |
-| Ring servo signal | **D9** | finger index 3 (fine for servos; only `analogWrite` PWM is lost on D9/D10) |
-| Pinky servo signal | **D12** | finger index 4 |
+| Index servo signal | **D6** | finger index 1 |
+| Middle servo signal | **D9** | finger index 2 (fine for servos; only `analogWrite` PWM is lost on D9/D10) |
+| Ring servo signal | **D12** | finger index 3 |
+| Pinky servo signal | **D5** | finger index 4 |
 | All servo **+** (red) | Servo supply **+5–6 V** | **never** the Uno 5V pin |
 | All servo **−** (brown/black) | Servo supply **GND** | |
 | HC-05 **VCC** | Uno **5V** | the HC-05 *breakout board* has a 3.3 V regulator (VCC range 3.6–6 V) |
@@ -35,6 +35,7 @@ V(RXD) = 5 V × 2k / (1k + 2k) = **3.33 V**. Swapping R1 and R2 gives 1.67 V and
 
 ## 2. Power
 
+- **The firmware powers ONE servo at a time.** In testing, the hand misbehaved with all 5 servos attached at once (supply sag). So every move is `write(angle) → attach(pin) → 600 ms → detach()`, finger by finger: opening fingers first (thumb → pinky), then closing fingers (pinky → thumb). A full grip takes about 0.6 s per finger that has to move.
 - The 5 servos run from a **separate 5–6 V supply rated at least 3 A**, which is enough for moving fingers. An MG996R can draw ~2.5 A **at stall**, though, and holding a grip against an object comes close to stall. If the Uno resets or the HC-05 drops out while gripping, use a **5–10 A** supply (e.g. a 6 V 10 A brick or a 2S LiPo through a 6 V UBEC).
 - Put a **1000 µF (≥10 V) electrolytic capacitor** across the servo supply, near the servos (+ to +). It absorbs current spikes.
 - **All grounds connected together:** servo supply GND, Uno GND, HC-05 GND.
@@ -47,10 +48,10 @@ V(RXD) = 5 V × 2k / (1k + 2k) = **3.33 V**. Swapping R1 and R2 gives 1.67 V and
    USB / 7-12V jack ───►│          ARDUINO UNO         │
                         │                              │
                         │ D3  ─────────────── thumb  S │
-                        │ D5  ─────────────── index  S │
-                        │ D6  ─────────────── middle S │
-                        │ D9  ─────────────── ring   S │
-                        │ D12 ─────────────── pinky  S │
+                        │ D6  ─────────────── index  S │
+                        │ D9  ─────────────── middle S │
+                        │ D12 ─────────────── ring   S │
+                        │ D5  ─────────────── pinky  S │
                         │                              │
    ┌──── HC-05 ────┐    │                              │
    │ VCC ──────────┼────┤ 5V                           │
@@ -69,36 +70,32 @@ V(RXD) = 5 V × 2k / (1k + 2k) = **3.33 V**. Swapping R1 and R2 gives 1.67 V and
                     COMMON GND  └──────────────────────┘
 ```
 
-### If the servos twitch when commands arrive
-SoftwareSerial switches interrupts off for ~1 ms per received byte, which can delay the Servo library's pulses. **No pin change fixes this.** It usually shows up only as a tiny twitch while a command arrives. If it bothers you:
+### If a servo twitches when commands arrive
+SoftwareSerial switches interrupts off for ~1 ms per received byte, which can delay the Servo library's pulses. **No pin change fixes this.** Because only one servo is powered at a time (for 600 ms), this is rarely visible. If it bothers you:
 1. Set `#define BT_ON_HARDWARE_SERIAL 1` in the sketch.
 2. Move the HC-05 to **TXD → D0 (RX)** and **RXD → divider → D1 (TX)**.
 3. **Unplug the HC-05's TXD wire every time you upload**, otherwise the upload fails. The USB Serial Monitor then shares the line with the HC-05.
 
-## 4. Calibration checklist (do this BEFORE `CALIBRATED = true`)
+## 4. Angles and testing
 
-The firmware ships with `CALIBRATED = false`. In that state the servos stay unpowered at boot and `G:` grip commands answer `ERR:not calibrated`. Only the USB-only `F:` command moves anything.
+All angles are **0 = open, 180 = closed** for every finger, and are set in the `GRIPS` table at the top of the `.ino`. These are the tested values:
 
-1. ☐ **Detach the tendons** (or loosen them) so no finger can be pulled.
-2. ☐ Upload the sketch. Open **Serial Monitor**: 9600 baud, line ending **Newline**. You should see `GripSense: NOT CALIBRATED…`
-3. ☐ Turn on the servo supply.
-4. ☐ Centre each servo: `F:0:90`, `F:1:90`, `F:2:90`, `F:3:90`, `F:4:90`. Mount each horn/spool in its neutral position.
-5. ☐ **Re-attach the tendons** with the finger **straight (open)** and the line just taut at 90°.
-6. ☐ **One finger at a time, in small steps.** Example for the index finger (finger 1):
-   - `F:1:95` → `F:1:100` → … in **5° steps**, watching the finger and the line.
-   - Find the angle where the finger is **fully closed** without straining (stop at the first sign of resistance or creaking, then back off 5°). Write it down.
-   - Go back the other way (`F:1:85`, `F:1:80` …) to find the **fully open** angle where the finger is straight and the opposing line is just taut. Write it down.
-   - If the finger closes when the angle goes *down*, that's fine. Record it as-is (open > closed is allowed).
-   - `ANGLES` prints where every finger currently is. `STOP` freezes immediately.
-7. ☐ Repeat for thumb (0), middle (2), ring (3), pinky (4).
-8. ☐ Put the values at the top of the `.ino`:
-   ```cpp
-   const uint8_t OPEN_ANGLE[NUM_FINGERS]   = { /* thumb, index, middle, ring, pinky */ };
-   const uint8_t CLOSED_ANGLE[NUM_FINGERS] = { ... };
-   const bool CALIBRATED = true;
-   ```
-9. ☐ Upload again. Test from Serial Monitor: `G:OPEN`, `G:POWER`, `STOP` (mid-motion), `G:PINCH`, `G:TRIPOD`, `G:KEY`, `G:POINT`.
-10. ☐ If a grip strains a finger, lower that finger's `flex` % in the `GRIPS` table rather than changing the calibration.
+| Grip | Thumb | Index | Middle | Ring | Pinky |
+|---|---|---|---|---|---|
+| OPEN | 0 | 0 | 0 | 0 | 0 |
+| POWER | 180 | 180 | 180 | 180 | 180 |
+| PINCH | 130 | 130 | 0 | 0 | 0 |
+| TRIPOD | 130 | 110 | 110 | 180 | 180 |
+| KEY | 90 | 180 | 180 | 180 | 180 |
+| POINT | 180 | 0 | 180 | 180 | 180 |
+
+Test checklist (Serial Monitor: 9600 baud, line ending **Newline**):
+1. ☐ Upload the sketch. You should see `GripSense arm ready (one finger at a time)`.
+2. ☐ Turn on the servo supply.
+3. ☐ **One finger alone:** `F:1:30` → the index moves, then is released after 600 ms. Repeat for each finger (`0`=thumb … `4`=pinky) **in small steps first**, so the InMoov tendon lines don't snap. `ANGLES` prints the last known angles (`?` = unknown).
+4. ☐ **Grips:** `G:OPEN`, `G:POWER`, `G:PINCH`, `G:TRIPOD`, `G:KEY`, `G:POINT`. Watch the order: opening fingers thumb → pinky, then closing fingers pinky → thumb.
+5. ☐ **STOP:** send `G:POWER` then `STOP` right away. No further finger moves, and the moving finger is released where it is.
+6. ☐ If a grip strains a finger, lower that finger's angle in `GRIPS`, and update `FLEX` in `src/ui/hand.ts` (angle / 180) so the on-screen hand matches.
 
 ## 5. Pairing the HC-05
 

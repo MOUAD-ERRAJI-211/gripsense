@@ -1,14 +1,15 @@
 import { Grip } from '../config';
 
 /** Finger flexion per grip, 0 = straight, 1 = fully curled. Order: thumb, index, middle, ring, pinky.
- *  Keep roughly in sync with the GRIPS table in the firmware. */
+ *  = the firmware's real servo angles / 180 (0 = open, 180 = closed), see GRIPS in gripsense_arm.ino. */
+const deg = (...d: number[]) => d.map((x) => x / 180) as [number, number, number, number, number];
 export const FLEX: Record<Grip, [number, number, number, number, number]> = {
-  OPEN:   [0, 0, 0, 0, 0],
-  POWER:  [1, 1, 1, 1, 1],
-  PINCH:  [0.7, 0.7, 0, 0, 0],
-  TRIPOD: [0.7, 0.6, 0.6, 1, 1],
-  KEY:    [0.5, 1, 1, 1, 1],
-  POINT:  [1, 0, 1, 1, 1],
+  OPEN:   deg(0, 0, 0, 0, 0),
+  POWER:  deg(180, 180, 180, 180, 180),
+  PINCH:  deg(130, 130, 0, 0, 0),
+  TRIPOD: deg(130, 110, 110, 180, 180),
+  KEY:    deg(90, 180, 180, 180, 180),
+  POINT:  deg(180, 0, 180, 180, 180),
 };
 
 // ---------------------------------------------------------------- geometry (viewBox 0 0 300 380)
