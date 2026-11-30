@@ -6,7 +6,7 @@ AI grip control for a 3D-printed prosthetic hand. Built with **Firebase AI Logic
 
 **Platform: Web (Chrome)**, using the Firebase AI Logic **Web SDK** (`firebase/ai`) with hybrid inference. On-device inference uses **Gemini Nano in desktop Chrome** (Chrome's built-in Prompt API). The same web app also opens in **Chrome on Android**, where web pages have no Gemini Nano, so the reflexes run in the cloud there. GripSense is **not** a native Android or iOS app.
 
-**Live demo:** `https://<project-id>.web.app` *(EDIT after deploying)* · **Try it without hardware:** see [For judges](#for-judges-try-it-without-the-arm).
+**Live demo:** [gripsense-9b7ad.web.app](https://gripsense-9b7ad.web.app) · **Demo video:** *(YouTube link, added at submission)* · **Try it without hardware:** see [For judges](#for-judges-try-it-without-the-arm).
 
 ---
 
@@ -45,9 +45,22 @@ Every AI message is labelled with its role, where it ran, and its latency: **⚡
 
 **Accessibility note:** on devices without Gemini Nano for websites (e.g. **Android Chrome**, weaker laptops), the Firebase AI Logic SDK runs the *reflexes* in the cloud too, labelled **☁️ Reflex (cloud)**, and the camera shows a clear notice that the image is processed in the cloud on that device. Same code, same arm: the app works on any device.
 
+## Screenshots
+
+All taken from real runs of the app (real Firebase AI Logic calls; the arm view is Mock-arm mode).
+
+| | |
+|---|---|
+| ![Reflex grab and brain check](docs/screenshots/01-reflex-grab-and-brain-check.png) | ![App next to the real InMoov hand](docs/screenshots/02-app-and-real-hand.png) |
+| **Eyes → reflex → hand, brain checks in parallel**: "green sponge block → POWER", then the brain: "Limit squeeze force to avoid over-compressing the foam." | **App and the real hand** (hand footage filmed separately, running the same grip commands) |
+| ![Brain task plan](docs/screenshots/03-brain-task-plan.png) | ![Learned rule changes the reflex](docs/screenshots/04-learned-rule-changes-reflex.png) |
+| **Brain task plan**: "pour me a glass of water" → 5 validated steps, run with Next | **Cloud teaches local**: the learned rule "Prefer PINCH for pens" makes the reflex choose PINCH |
+
+<p align="center"><img src="docs/screenshots/05-phone.png" alt="GripSense on a phone" width="280"></p>
+
 ## For judges: try it without the arm
 
-1. Open the hosted URL in **desktop Chrome**. **Mock arm** mode is on by default: an animated on-screen hand plays the arm's role, and the protocol replies (`OK`) are simulated. All AI calls are real Firebase AI Logic calls; only the hardware is simulated.
+1. Open **https://gripsense-9b7ad.web.app** in **desktop Chrome**. **Mock arm** mode is on by default: an animated on-screen hand plays the arm's role, and the protocol replies (`OK`) are simulated. All AI calls are real Firebase AI Logic calls; only the hardware is simulated.
 2. Click **Connect arm** (it connects to the mock instantly). Try the manual grips and the red **STOP** (or the Esc/Space keys).
 3. **Camera:** *Start camera* → point at a pen, bottle or key → **Grab**. You'll see a ⚡/☁️ reflex badge, the hand moving, then a ☁️ Brain card.
 4. **Text box:** type `make a fist` (reflex command), then `pour me a glass of water` (reflex → brain task plan, then tap **Next**).
@@ -141,7 +154,7 @@ WIRING.md             wiring table + diagram, power, calibration checklist, HC-0
 
 ### 2. Install and run (no Firebase needed for mock mode)
 ```bash
-git clone <your-repo-url> gripsense && cd gripsense
+git clone __REPO_URL__.git && cd gripsense
 npm install
 cp .env.example .env      # Windows: copy .env.example .env
 npm run dev               # http://localhost:5173

@@ -3,7 +3,7 @@
 **Tagline:** The arm's reflexes run locally for speed and privacy; its brain lives in the cloud to plan, double-check and learn, and it teaches the reflexes to get better every day.
 
 **Platform:** Web (Chrome), Firebase AI Logic Web SDK with hybrid inference (Gemini Nano in Chrome + cloud Gemini).
-**Links:** Live demo `https://<project-id>.web.app` *(EDIT)* · Repo `https://github.com/<you>/gripsense` *(EDIT)* · Video `https://youtu.be/<id>` *(EDIT)*
+**Links:** Live demo https://gripsense-9b7ad.web.app · Repo __REPO_URL__ · Video https://youtu.be/YOUR_VIDEO_ID *(paste the YouTube link)*
 **Judges:** works without hardware. Mock arm mode is on by default (see the README section "For judges").
 **License:** Apache-2.0 · © 2026 Mouad Erraji
 
@@ -76,6 +76,15 @@ The arm is third-party hardware that isn't widely available, so GripSense never 
 - **Mock arm mode** (default on the hosted app) lets anyone test every feature, including all real Firebase AI Logic calls, without hardware.
 - The **firmware**, **wiring and calibration guide (WIRING.md)** and the **serial protocol** (`G:<GRIP>`, `STOP`, replies `OK`/`ERR:`) are open source. Anyone with an InMoov hand, or **any 5-servo hand + Arduino Uno + HC-05**, can reproduce it.
 - I can provide **additional video** of the real arm on request.
+
+## What's in the demo video (1:32)
+- **Hook and grips:** the real 3D-printed InMoov hand. In the grips scene, the GripSense app (real Chrome, Mock-arm view) is shown next to hand footage filmed separately, running the same grip commands (`G:PINCH`, `G:TRIPOD`, `G:POWER`, `G:OPEN`). The real hand moves one finger at a time, as the firmware does.
+- **AI Grab, real calls:** a frame of the green foam block is fed to Chrome as the camera. The reflex answered *"green sponge block → POWER (0.90)"*, and the brain, from text only, answered *"POWER is fine. Limit squeeze force to avoid over-compressing the foam."* The recording Chrome had no Gemini Nano, so the badge honestly shows *☁️ Reflex (cloud)*; with Nano it runs on-device (⚡). Shown next to the real hand catching the same block.
+- **Brain, real calls:** "pour me a glass of water" → a 5-step plan run with Next. Then **Learn from my usage**: after three real pen commands corrected by hand, the brain wrote *"Prefer PINCH for pens"*, and the next "hold the pen" made the reflex choose **PINCH**.
+- No result in the video was edited. Captions are burned in, and an English `.srt` is uploaded to YouTube.
+
+## Screenshots
+See `docs/screenshots/` in the repo (all from real runs).
 
 ## What was built during the submission period
 - **Existed before:** the 3D-printed hand/forearm hardware only. It is the **InMoov hand, an open-source design by Gaël Langevin (inmoov.fr)**. I did not design the hand.
